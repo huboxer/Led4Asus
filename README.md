@@ -4,7 +4,7 @@ A small Windows app that controls the LEDs of ASUS motherboards, without Armoury
 
 Unofficial: not made or supported by ASUS.
 
-![The Led4Asus window with the Aurora effect](docs/window.png)
+![The Led4Asus window with the Aurora effect and four saved mixes](docs/window.png)
 
 - **26 live effects**, drawn by your PC. Change their colours, speed, size and direction, mirror
   them, or add a background. Movement stays smooth on short strips, such as a fan with 12 LEDs.
@@ -17,6 +17,10 @@ Unofficial: not made or supported by ASUS.
 - All of this carries on after you close the window, through a tiny background program. It only runs
   while something needs it.
 
+[Install](#install) · [Update](#update) · [How to use it](#how-to-use-it) ·
+[If something doesn't work](#if-something-doesnt-work) ·
+[What runs in the background](#what-runs-in-the-background) · [Remove it](#remove-led4asus)
+
 ## Will it work with my motherboard?
 
 Only the **TUF GAMING B550M-PLUS** has been tested. Led4Asus looks for ASUS Aura USB controllers
@@ -24,8 +28,8 @@ Only the **TUF GAMING B550M-PLUS** has been tested. Led4Asus looks for ASUS Aura
 that is experimental. The guide on the first start offers a check that finds out what your lights
 respond to.
 
-If something doesn't react, open Settings, choose **Copy board details** and put them in an issue. They
-only describe the hardware.
+If something doesn't react, open Settings, choose **Copy board details** and put them in an
+[issue](https://github.com/huboxer/Led4Asus/issues). They only describe the hardware.
 
 ## Install
 
@@ -64,6 +68,60 @@ this in PowerShell in that folder first. Then unpack the new files over the old 
 
 </details>
 
+## How to use it
+
+Click an effect and your lights change. There is no save button, because your choice is kept.
+
+- **All lights, Motherboard, Components:** use one effect for everything, or a different one for the
+  motherboard and for what is on its ARGB headers.
+- **Colours, speed and more** are at the left, or under **Customize** in a narrow window. Every live
+  effect remembers its own adjustments.
+- **Settings**, at the top right, has the number of LEDs, the smoothness and what happens when you close
+  the window or the PC sleeps. Set the number of LEDs once, or movement won't reach the end of the strip.
+
+### Mixes, schedule and shuffle
+
+![A schedule that changes between three mixes](docs/mixes.png)
+
+1. Set up an effect the way you like it and choose **Save this mix**. Give it a name if you want.
+2. Click a mix to bring it back.
+3. Under **Change by itself**, choose **By time** to show a mix, or no lights, from a certain time of day.
+   Or choose **Shuffle** to change every 1, 5, 10, 30 or 60 minutes.
+
+If you pick something else in between, it stays until the next change. A mix that changes by itself
+goes to all the lights.
+
+### Music and screen (experimental)
+
+- **Beat pulse, Equalizer, Sound meter and Sound waves** follow whatever your PC plays, at any volume.
+  Just play something.
+- **Screen colours** shows the colours of your main screen, from left to right. While a game fills that
+  screen it pauses, unless you choose **Follow**. A game in a window doesn't pause it.
+
+These pass the automatic tests, but haven't been confirmed on a real PC yet. I'd love to hear how they
+work on yours.
+
+## If something doesn't work
+
+| Problem | Try this |
+|---|---|
+| The lights don't react | Close Armoury Crate and other RGB programs. Then run **Settings > Check my lights**. |
+| Movement stops halfway along a strip | Set the right number of LEDs in **Settings**. |
+| Music effects stay dim | Check that the sound comes from the default device in Windows. Programs that take the device for themselves (exclusive mode) can't be followed. |
+| Screen colours are black in a film | Many streaming services block reading protected films. Led4Asus can't change that. |
+| A game feels less smooth | Set screen colours to **Pause**, or pick another effect while you play. |
+| Live effects are gone after a restart | Turn on **Settings > Power & startup > Keep live effects on close**. If you moved the folder, open Led4Asus once. |
+
+For music and screen effects, this shows what works and what it costs. Run it in PowerShell in the
+app's folder:
+
+```powershell
+.\Led4Asus-cli.exe check-senses
+```
+
+Still stuck? [Open an issue](https://github.com/huboxer/Led4Asus/issues) with your motherboard, your
+Windows version and what you saw.
+
 ## Remove Armoury Crate
 
 I recommend it. Two programs can't control the same lights at once, and Armoury Crate also keeps
@@ -84,7 +142,7 @@ own functions depend on it, and Led4Asus isn't made for laptops.
 
 For everyone who, like me, needs to know exactly what is running on their PC.
 
-**With a built-in effect: nothing.** The motherboard's own chip draws it and remembers it, also after a
+**With only a built-in effect: nothing.** The motherboard's own chip draws it and remembers it, also after a
 restart. There is no background program and no startup entry.
 
 **With a live effect, or mixes that change by themselves: one small program.** The PC has to draw every
@@ -94,7 +152,7 @@ frame or watch the clock, so something has to run.
 - When you close it, it starts `Led4Asus-live.exe`, which carries on from the same point in the
   animation. When you open the window again, that program stops.
 - It has no window and no tray icon, but you can see it in Task Manager. It runs at low priority. On my
-  PC it used 0.36% of one core and 0.7 MB of memory.
+  PC a live effect used 0.36% of one core and 0.7 MB of memory. Music and screen effects use a bit more.
 - It starts when you sign in to Windows. Until then, the motherboard shows the last built-in effect it
   saved.
 
@@ -107,7 +165,6 @@ saves or sends anything. It never uses the microphone.
   can choose **Follow** instead. Films in a browser or video player are still followed.
 - It looks at 18 thin lines of the picture about 15 times a second, never at the whole picture.
 - After 20 seconds of silence it stops listening, so that your PC can go to sleep.
-- To see what this costs on your PC, run `.\Led4Asus-cli.exe check-senses` in the app's folder.
 
 **If your mixes change by themselves**, the program stays, but between two built-in effects it only
 checks the clock once a minute. Those changes aren't saved in the motherboard, to spare its memory.
@@ -144,7 +201,7 @@ It only deletes its own files. Anything else in the folder stays.
 If you want the lights to stay off afterwards, turn them off in Led4Asus first.
 
 <details>
-<summary>Version 0.6.0, or if you already deleted the programs</summary>
+<summary>If you have version 0.6.0, or already deleted the programs</summary>
 
 This line in PowerShell removes the settings and the startup entry. Then delete the folder yourself, if
 it is still there.
@@ -175,12 +232,12 @@ cargo xwin build --release --target x86_64-pc-windows-msvc
 | Program | What it does |
 |---|---|
 | `Led4Asus` | The window |
-| `Led4Asus-live` | Draws live effects while the window is closed |
-| `Led4Asus-cli` | Controls the built-in effects from a terminal |
+| `Led4Asus-live` | Draws live effects and changes mixes while the window is closed |
+| `Led4Asus-cli` | Controls the built-in effects from a terminal. `check-senses` tests sound and screen |
 | `Led4Asus-uninstall` | Removes the app and everything it stored. `--yes` skips the question |
 
 To add an effect, start with the rules at the top of `src/effects.rs`. Its icon goes in
-`src/bin/led4asus/marks.rs`.
+`src/bin/led4asus/marks.rs`. Music and screen are read in `src/senses.rs`.
 
 ## Support
 
