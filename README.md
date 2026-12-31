@@ -61,6 +61,19 @@ If you like Led4Asus, you can buy me a coffee:
 
 [![Buy me a coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-huboxer-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/huboxer)
 
+## Licence
+
+I made Led4Asus for my own PC and I'm sharing it in case it helps someone else. You're welcome to use
+it, learn from it, change it and share your own version. Please just don't sell it or use it to make
+money, and keep my name and the licence with it.
+
+It's a hobby project, tested on one motherboard. I try to be careful, but I can't promise that it works
+on yours, and you use it at your own risk.
+
+The exact terms are the [PolyForm Noncommercial License 1.0.0](LICENSE.md). To be honest about the
+label: because of the no-selling rule, this isn't "open source" in the strict sense, even though all the
+code is here to read. If you'd like to do something the licence doesn't allow, open an issue and ask.
+
 ## Fonts
 
 DM Sans and Newsreader, cut down to the characters the app uses. Their licences are in
