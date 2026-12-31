@@ -11,7 +11,9 @@ use anyhow::{Context, Result};
 use crate::lighting::Settings;
 use crate::worker::Position;
 
-pub use os::{Turn, claim_window, hide_window, lower_priority, stop, take_over};
+pub use os::{
+    Turn, claim_window, close_window, forget_startup, hide_window, lower_priority, stop, take_over,
+};
 
 /// The window's title, the folder for settings and the startup entry.
 pub const NAME: &str = "Led4Asus";
@@ -33,7 +35,7 @@ fn program() -> Result<PathBuf> {
 }
 
 /// The folder that holds every program's settings.
-fn settings_base() -> Result<PathBuf> {
+pub(crate) fn settings_base() -> Result<PathBuf> {
     let home = || std::env::home_dir().map(|h| h.join(".local/share"));
     let base = if cfg!(windows) {
         std::env::var_os("APPDATA").map(PathBuf::from)
@@ -127,12 +129,15 @@ mod os {
         SetPriorityClass, SetProcessInformation, WaitForMultipleObjects, WaitForSingleObject,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        FindWindowW, IsWindowVisible, SW_HIDE, SW_RESTORE, SetForegroundWindow, ShowWindow,
+        FindWindowW, IsWindowVisible, PostMessageW, SW_HIDE, SW_RESTORE, SetForegroundWindow,
+        ShowWindow, WM_CLOSE,
     };
 
     use super::{NAME, OLD_NAME};
 
     const STARTUP_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+    const STARTUP_SWITCH: &str =
+        r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     // These keep the app's first name. Nobody sees them, and this way a copy from before the
     // name changed can still be found and stopped.
     const RUNNING: &str = r"Local\LedControl.Live.Running";
@@ -309,19 +314,32 @@ mod os {
                     )
                 }
             }
-            None => forget_startup(NAME),
+            None => forget(NAME),
         };
         ensure!(
             error == ERROR_SUCCESS,
             "could not change the startup entry (error {error})"
         );
         // Otherwise both would start. Usually it is long gone, so errors don't matter.
-        forget_startup(OLD_NAME);
+        forget(OLD_NAME);
+        Ok(())
+    }
+
+    /// Removes the startup entry, also one that was turned off in Windows' own settings.
+    pub fn forget_startup() -> Result<()> {
+        set_startup(None)?;
+        // Windows keeps its on or off switch here. Usually there is none.
+        let key = wide(STARTUP_SWITCH);
+        for name in [NAME, OLD_NAME] {
+            let name = wide(name);
+            // SAFETY: both strings are null-terminated.
+            unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr()) };
+        }
         Ok(())
     }
 
     /// Returns a Windows error code. A missing entry isn't an error.
-    fn forget_startup(name: &str) -> u32 {
+    fn forget(name: &str) -> u32 {
         let (key, name) = (wide(STARTUP_KEY), wide(name));
         // SAFETY: both strings are null-terminated.
         match unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr()) } {
@@ -351,9 +369,11 @@ mod os {
     }
 
     fn find_window(title: &str) -> Option<HWND> {
-        let title = wide(title);
-        // SAFETY: `title` is null-terminated, and a null class matches any window.
-        let window = unsafe { FindWindowW(null(), title.as_ptr()) };
+        // The class of the app's windows. An Explorer window can have the same title, when it
+        // shows the folder of the app.
+        let (class, title) = (wide("Window Class"), wide(title));
+        // SAFETY: both strings are null-terminated and outlive the call.
+        let window = unsafe { FindWindowW(class.as_ptr(), title.as_ptr()) };
         (!window.is_null()).then_some(window)
     }
 
@@ -387,6 +407,27 @@ mod os {
             // SAFETY: accepts any window handle.
             unsafe { ShowWindow(window, SW_HIDE) };
         }
+    }
+
+    /// Closes the window as if the user did, and waits until it has saved its settings.
+    /// Returns false if it stays open.
+    pub fn close_window() -> bool {
+        let deadline = Instant::now() + Duration::from_secs(12);
+        let mut asked = false;
+        while Instant::now() < deadline {
+            if claim(WINDOW).is_some() {
+                return true;
+            }
+            if !asked && let Some(window) = find_window(NAME).or_else(|| find_window(OLD_NAME)) {
+                // SAFETY: both accept any window handle. A minimized window doesn't answer.
+                unsafe {
+                    ShowWindow(window, SW_RESTORE);
+                    asked = PostMessageW(window, WM_CLOSE, 0, 0) != 0;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        false
     }
 }
 
@@ -426,6 +467,14 @@ mod os {
 
     pub fn set_startup(_program: Option<&Path>) -> anyhow::Result<()> {
         Ok(())
+    }
+
+    pub fn forget_startup() -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    pub fn close_window() -> bool {
+        true
     }
 
     pub fn lower_priority() {}

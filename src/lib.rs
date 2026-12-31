@@ -8,6 +8,7 @@ pub mod lighting;
 pub mod pattern;
 pub mod protocol;
 pub mod report;
+pub mod uninstall;
 pub mod usage;
 pub mod wiring;
 pub mod worker;

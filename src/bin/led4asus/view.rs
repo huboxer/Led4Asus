@@ -6,6 +6,7 @@ use aura::effects::{Palette, Style};
 use aura::lighting::{Asleep, MAX_HEADERS, Smoothness};
 use aura::pattern::{Live, Pattern, built_in_frame};
 use aura::protocol::{Effect, MAX_ARGB_LEDS, Rgb, ZoneKind};
+use aura::uninstall;
 use aura::wiring::Reach;
 use aura::worker::Status;
 use clap::ValueEnum;
@@ -636,6 +637,25 @@ impl App {
                 "The details only describe the hardware, so they are safe to share.",
             );
         });
+
+        if let Some(program) = uninstall::program() {
+            ui.add_space(6.0);
+            widgets::heading(ui, "Remove Led4Asus", "");
+            widgets::card(ui, |ui| {
+                note(
+                    ui,
+                    "Deletes the programs, your settings and the startup entry. Your lights go \
+                     back to the last built-in effect. It asks first.",
+                );
+                // It closes this window itself once the user has said yes.
+                if pill(ui, "Remove...", false, tint).clicked()
+                    && let Err(error) = std::process::Command::new(program).spawn()
+                {
+                    let text = format!("could not start the uninstaller: {error}");
+                    self.status = Some(Status::Failed(text));
+                }
+            });
+        }
 
         ui.add_space(2.0);
         note(

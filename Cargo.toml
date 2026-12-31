@@ -1,6 +1,6 @@
 [package]
 name = "led4asus"
-version = "0.6.0"
+version = "0.6.1"
 edition = "2024"
 autobins = false
 description = "Controls the ASUS Aura LEDs of a motherboard without Armoury Crate"
@@ -21,6 +21,10 @@ path = "src/bin/led4asus-live.rs"
 [[bin]]
 name = "Led4Asus-cli"
 path = "src/bin/led4asus-cli.rs"
+
+[[bin]]
+name = "Led4Asus-uninstall"
+path = "src/bin/led4asus-uninstall.rs"
 
 [dependencies]
 anyhow = "1"

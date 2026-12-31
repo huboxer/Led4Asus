@@ -306,6 +306,18 @@ pub fn run_live(
     }
 }
 
+/// Ends live patterns that another program drew before it stopped, so that the controller's
+/// own effects show again.
+pub fn give_back(open: impl Fn() -> Result<Device>, settings: Settings) -> Result<()> {
+    let mut session = Session::new(&open);
+    session.link = Some(Link {
+        controller: Controller::connect(open()?)?,
+        shown: Some(settings),
+    });
+    session.finish();
+    Ok(())
+}
+
 struct Link {
     controller: Controller<Device>,
     shown: Option<Settings>,
@@ -829,6 +841,18 @@ mod tests {
         let status = session.handle(request(true)).unwrap();
         assert!(matches!(status, Status::Saved(_, s) if s == settings(5)));
         assert_eq!(*sent.lock().unwrap(), [protocol::save()]);
+    }
+
+    #[test]
+    fn giving_the_lights_back_brings_back_the_built_in_effect() {
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let open = || Ok(Box::new(Simulated::recording(sent.clone())) as Device);
+        give_back(open, live(Pattern::Comet)).unwrap();
+        let sent = sent.lock().unwrap();
+        let mode = |p: &&Packet| p[1] == 0x35;
+        assert!(sent.iter().any(|p| mode(&p)), "sets an effect again");
+        assert!(sent.iter().filter(mode).all(|p| p[5] != 0xFF), "not direct");
+        assert!(!sent.iter().any(|p| p[1] == 0x3F), "nothing is saved");
     }
 
     #[test]

@@ -27,7 +27,7 @@ only describe the hardware.
 
 1. Remove Armoury Crate, or at least close it ([why and how](#remove-armoury-crate)).
 2. Download the zip from the [latest release](https://github.com/huboxer/Led4Asus/releases/latest) and
-   unpack it in a folder where it can stay. There is no installer.
+   unpack it in a folder where it can stay. There is no installer, but there is an uninstaller.
 3. Open `Led4Asus.exe` and follow the short guide.
 
 The programs aren't signed, so Windows may show a blue warning the first time. If you trust them, choose
@@ -84,16 +84,30 @@ If you move the folder, open Led4Asus once from the new place. That corrects the
 
 ## Remove Led4Asus
 
-1. Choose the built-in effect you want to keep, or turn the lights off. The motherboard remembers it.
-   This also stops the background program and removes the startup entry.
-2. Give it a few seconds to save, then close the window.
-3. Delete the folder with the programs, and `%APPDATA%\Led4Asus` for the settings.
+Open **Settings** and choose **Remove...** at the bottom, or run `Led4Asus-uninstall.exe` in the app's
+folder. It asks once, and then:
 
-If you have already deleted the programs, this line in PowerShell removes the rest:
+- closes the window and stops the background program
+- gives your lights back to the motherboard, which shows its last built-in effect
+- deletes your settings and the startup entry
+- deletes the programs, itself included, and the folder if it is empty and its name starts with
+  `Led4Asus`
+
+It only deletes its own files. Anything else in the folder stays.
+
+If you want the lights to stay off afterwards, turn them off in Led4Asus first.
+
+<details>
+<summary>Version 0.6.0, or if you already deleted the programs</summary>
+
+This line in PowerShell removes the settings and the startup entry. Then delete the folder yourself, if
+it is still there.
 
 ```powershell
 Stop-Process -Name 'Led4Asus','Led4Asus-live' -Force -ErrorAction SilentlyContinue; Remove-Item "$env:APPDATA\Led4Asus" -Recurse -Force -ErrorAction SilentlyContinue; Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' 'Led4Asus' -ErrorAction SilentlyContinue
 ```
+
+</details>
 
 ## Build
 
@@ -117,6 +131,7 @@ cargo xwin build --release --target x86_64-pc-windows-msvc
 | `Led4Asus` | The window |
 | `Led4Asus-live` | Draws live effects while the window is closed |
 | `Led4Asus-cli` | Controls the built-in effects from a terminal |
+| `Led4Asus-uninstall` | Removes the app and everything it stored. `--yes` skips the question |
 
 To add an effect, start with the rules at the top of `src/effects.rs`. Its icon goes in
 `src/bin/led4asus/marks.rs`.
