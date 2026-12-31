@@ -9,16 +9,13 @@ Unofficial: not made or supported by ASUS.
 - **26 live effects**, drawn by your PC. Change their colours, speed, size and direction, mirror
   them, or add a background. Movement stays smooth on short strips, such as a fan with 12 LEDs.
 - **5 effects that follow your PC**: four move to the music it plays, and one matches the colours on
-  your main screen. Screen colours are experimental.
+  your main screen. These are new and experimental.
 - **Your own mixes.** Save an effect with its colours and adjustments, and give it a name. They can also
   change by themselves, at set times or shuffled every few minutes.
 - **17 built-in effects**, run by the motherboard itself. They use no CPU at all.
 - Separate looks for the motherboard and for what is connected to its ARGB headers.
 - All of this carries on after you close the window, through a tiny background program. It only runs
   while something needs it.
-
-*Mixes, and the effects that follow music and the screen, are part of version 0.7.0. It isn't released
-yet, so the download doesn't have them.*
 
 ## Will it work with my motherboard?
 
