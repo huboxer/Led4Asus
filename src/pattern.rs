@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::effects::{self, Colors, Palette, Style};
 use crate::protocol::{Effect, MAX_ARGB_LEDS, Rgb};
+use crate::senses::Input;
 
 /// In the order of the gallery. Saved by name, so the order can change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
@@ -38,9 +39,22 @@ pub enum Pattern {
     Stacker,
     Chomper,
     PingPong,
+    BeatPulse,
+    Equalizer,
+    SoundMeter,
+    SoundWaves,
+    ScreenColors,
     CountLeds,
     /// White, for the light check
     Solid,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sense {
+    /// What the PC is playing
+    Sound,
+    /// What is on the screen
+    Screen,
 }
 
 impl Pattern {
@@ -72,8 +86,24 @@ impl Pattern {
             Pattern::Stacker => "Stacker",
             Pattern::Chomper => "Chomper",
             Pattern::PingPong => "Ping pong",
+            Pattern::BeatPulse => "Beat pulse",
+            Pattern::Equalizer => "Equalizer",
+            Pattern::SoundMeter => "Sound meter",
+            Pattern::SoundWaves => "Sound waves",
+            Pattern::ScreenColors => "Screen colours",
             Pattern::CountLeds => "Count LEDs",
             Pattern::Solid => "Solid",
+        }
+    }
+
+    /// What it needs to know about the PC, if anything.
+    pub fn sense(self) -> Option<Sense> {
+        match self {
+            Pattern::BeatPulse | Pattern::Equalizer | Pattern::SoundMeter | Pattern::SoundWaves => {
+                Some(Sense::Sound)
+            }
+            Pattern::ScreenColors => Some(Sense::Screen),
+            _ => None,
         }
     }
 
@@ -112,12 +142,21 @@ impl Default for Live {
 }
 
 impl Live {
-    /// Screen colours of each LED. `phase` is the running time in seconds, scaled by speed.
+    /// The same as `frame_with`, but music and the screen are made up.
     pub fn frame(&self, phase: f64, color: Rgb) -> Vec<Rgb> {
+        let input = Input::pretend(self.pattern.unwrap_or(Pattern::Solid), phase);
+        self.frame_with(phase, color, &input)
+    }
+
+    /// Screen colours of each LED. `phase` is the running time in seconds, scaled by speed.
+    pub fn frame_with(&self, phase: f64, color: Rgb, input: &Input) -> Vec<Rgb> {
         let count = usize::from(self.leds).clamp(1, MAX_ARGB_LEDS);
         match self.pattern {
             None => vec![Rgb(0, 0, 0); count],
-            Some(pattern) => effects::frame(pattern, phase, count, &self.style, self.colors(color)),
+            Some(pattern) => {
+                let colors = self.colors(color);
+                effects::frame(pattern, phase, count, &self.style, colors, input)
+            }
         }
     }
 

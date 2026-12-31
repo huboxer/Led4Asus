@@ -7,6 +7,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use aura::device::{self, Controller};
 use aura::lighting::{Look, zone_packets};
 use aura::protocol::{self, Effect, Layout, Packet, Power, Rgb, ZoneKind};
+use aura::senses;
 
 /// Controls the ASUS Aura LEDs of a motherboard
 #[derive(Parser)]
@@ -38,6 +39,11 @@ enum Command {
     },
     /// Store the current lighting in the controller
     Save,
+    /// Show how well this PC's sound and screen can be read, and what that costs
+    CheckSenses {
+        #[arg(long, default_value_t = 15)]
+        seconds: u32,
+    },
 }
 
 #[derive(Args)]
@@ -71,6 +77,10 @@ enum When {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    if let Command::CheckSenses { seconds } = cli.command {
+        senses::check(seconds, |line| println!("{line}"));
+        return Ok(());
+    }
     if cli.dry_run {
         let layout = Layout::decode(&protocol::SAMPLE_CONFIG, "AULA3-AR42-0222")
             .map_err(anyhow::Error::msg)?;
@@ -94,7 +104,9 @@ fn main() -> Result<()> {
 /// The messages that carry out `command`.
 fn packets(command: &Command, layout: &Layout) -> Result<Vec<Packet>> {
     match command {
-        Command::Info => bail!("this command needs the real controller"),
+        Command::Info | Command::CheckSenses { .. } => {
+            bail!("this command needs the real controller")
+        }
         Command::Off { target } => lighting(layout, target, Look::OFF),
         Command::Set {
             effect,

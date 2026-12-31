@@ -44,10 +44,11 @@ pub fn run(folder: &Path, open: impl Fn() -> Result<Box<dyn Transport>>) -> Resu
     if !background::close_window() {
         bail!("Led4Asus is still open. Close it and try again.");
     }
-    // Before they are deleted. There are none unless a live effect was on.
-    let settings = background::load().ok();
+    // Before they are deleted. There are none unless the background program was in use.
+    let plan = background::load().ok();
     background::stop();
-    if let Some(settings) = settings {
+    if let Some(plan) = plan {
+        let settings = plan.lights()();
         // The lights would stay on the last frame. Without a controller there is nothing to
         // give back, so an error doesn't matter.
         let _ = worker::give_back(open, settings);

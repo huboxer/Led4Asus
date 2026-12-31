@@ -55,6 +55,14 @@ impl AutoSave {
         }
     }
 
+    /// For lights that the app changed by itself. A write each time would wear out the
+    /// memory, and nobody asked to keep them.
+    pub fn follow(&mut self, settings: &Settings, now: Instant) {
+        self.update(settings, false, now);
+        self.due = None;
+        self.urgent = false;
+    }
+
     /// Worth saving even while a live pattern runs.
     pub fn is_urgent(&self) -> bool {
         self.urgent
@@ -108,6 +116,20 @@ mod tests {
             effect: Some(Effect::Static),
             color: Rgb(level, 0, 0),
         })
+    }
+
+    #[test]
+    fn automatic_changes_are_never_stored() {
+        let now = Instant::now();
+        let mut auto = AutoSave::new(&red(0));
+        for level in 1..=200 {
+            auto.follow(&red(level), now);
+            assert!(!auto.is_pending());
+            auto.update(&red(level), false, now);
+            assert!(!auto.is_pending());
+        }
+        auto.update(&red(9), false, now);
+        assert!(auto.is_pending(), "the user's own changes still are");
     }
 
     #[test]

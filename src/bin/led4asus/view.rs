@@ -2,17 +2,19 @@
 
 use std::time::Duration;
 
+use aura::automation::{Automation, Mix, Mode, Slot};
 use aura::effects::{Palette, Style};
 use aura::lighting::{Asleep, MAX_HEADERS, Smoothness};
 use aura::pattern::{Live, Pattern, built_in_frame};
 use aura::protocol::{Effect, MAX_ARGB_LEDS, Rgb, ZoneKind};
+use aura::senses;
 use aura::uninstall;
 use aura::wiring::Reach;
 use aura::worker::Status;
 use clap::ValueEnum;
 use eframe::egui::{
-    self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, RichText, ScrollArea, Sense,
-    TextureOptions, Ui, UiBuilder, pos2, vec2,
+    self, Align, Align2, Color32, ComboBox, DragValue, FontId, Layout, Pos2, Rect, RichText,
+    ScrollArea, Sense, TextureOptions, Ui, UiBuilder, pos2, vec2,
 };
 
 use crate::check::Checked;
@@ -422,13 +424,16 @@ impl App {
         let editing = self.state.editing();
         let mut split = self.state.settings.split;
         let mut palette = self.state.palette;
+        let mut follow_games = self.state.settings.setup.follow_games;
         let (look, live) = self.state.parts_mut();
         let mut picked = false;
         let own_color = match live.palette() {
-            Some(palette) => palette == Palette::Mine,
+            Some(palette) => {
+                palette == Palette::Mine && live.pattern.is_some_and(Pattern::takes_colors)
+            }
             None => look.effect.is_some_and(Effect::takes_color),
         };
-        if live.pattern.is_some() {
+        if live.pattern.is_some_and(Pattern::takes_colors) {
             picked |= widgets::palettes(ui, live, look.color, tint);
         }
         if own_color {
@@ -438,8 +443,32 @@ impl App {
             if own_color && pattern.takes_second_color() {
                 picked |= colors(ui, "second", &mut live.second, &mut palette);
             }
-            widgets::speed(ui, &mut live.speed, tint);
+            if pattern.sense().is_some()
+                && let Some(trouble) = senses::trouble()
+            {
+                note(ui, &trouble);
+            }
+            if pattern.has_speed() {
+                widgets::speed(ui, &mut live.speed, tint);
+            }
             picked |= adjust(ui, pattern, live, &mut palette, tint);
+            if pattern == Pattern::ScreenColors {
+                choose(ui, "While a game fills the screen", |ui| {
+                    for (follow, label) in [(true, "Follow"), (false, "Pause")] {
+                        if pill(ui, label, follow_games == follow, tint).clicked() {
+                            follow_games = follow;
+                        }
+                    }
+                });
+                note(
+                    ui,
+                    if follow_games {
+                        "This may turn G-Sync or FreeSync off, or cost some frames."
+                    } else {
+                        "Leaves the game alone. Films in a browser or player are still followed."
+                    },
+                );
+            }
         } else if !own_color {
             note(
                 ui,
@@ -460,6 +489,7 @@ impl App {
             }
         }
         self.state.settings.split = split;
+        self.state.settings.setup.follow_games = follow_games;
         self.state.palette = palette;
         picked
     }
@@ -575,7 +605,7 @@ impl App {
             });
             note(
                 ui,
-                "This also starts live effects with Windows. Built-in effects run on the motherboard.",
+                "This also starts them with Windows, and lets mixes change by themselves. Built-in effects run on the motherboard.",
             );
             ui.separator();
             let asleep = &mut self.state.settings.asleep;
@@ -720,6 +750,7 @@ impl App {
             Zone::Board => vec![wiring.board_reach],
             Zone::Components => vec![wiring.headers_reach],
         };
+        let background = self.state.background;
         let (look, live) = self.state.parts_mut();
         let size = ui.ctx().content_rect().size();
         let gap = if size.y < 600. { 5. } else { 8. };
@@ -738,7 +769,72 @@ impl App {
         ui.spacing_mut().item_spacing = vec2(gap, gap);
         let mut picked = false;
 
-        widgets::group(ui, true);
+        // LED counts belong to the PC, not to a mix.
+        let current = (*look, Live { leds: 0, ..*live });
+        let saved = self.mixes.iter().position(|m| (m.look, m.live) == current);
+        widgets::heading(ui, "Your mixes", "Effect, colours and speed");
+        for row in self.mixes.chunks(columns) {
+            ui.horizontal(|ui| {
+                for Mix {
+                    name,
+                    look: mix_look,
+                    live: mix,
+                    ..
+                } in row
+                {
+                    let icon = mix
+                        .pattern
+                        .map_or(LookIcon::BuiltIn(mix_look.effect), LookIcon::Live);
+                    let leds = |awake| match mix.pattern {
+                        Some(p) => Live { leds: 12, ..*mix }
+                            .frame(if awake { phase } else { resting(p) }, mix_look.color),
+                        None if awake => built_in_frame(mix_look.effect, phase, 12, mix_look.color),
+                        None => resting_preview(mix_look.effect, mix_look.color),
+                    };
+                    let selected = power && (*mix_look, *mix) == current;
+                    let size = vec2(width, tile_height);
+                    if tile(ui, name, size, power, icon, selected, tint, leds).clicked() {
+                        *look = *mix_look;
+                        *live = Live {
+                            leds: live.leds,
+                            ..*mix
+                        };
+                        picked = true;
+                    }
+                }
+            });
+        }
+        ui.horizontal(|ui| match saved {
+            Some(i) => {
+                let field = egui::TextEdit::singleline(&mut self.mixes[i].name)
+                    .hint_text("Name this mix")
+                    .char_limit(18)
+                    .font(theme::body(13.5))
+                    .margin(vec2(10.0, 6.0))
+                    .desired_width(150.0);
+                ui.add(field);
+                if pill(ui, "Remove this mix", false, tint).clicked() {
+                    let gone = self.mixes.remove(i).id;
+                    self.automation.slots.retain(|s| s.mix != Some(gone));
+                }
+            }
+            None => {
+                if pill(ui, "Save this mix", false, tint).clicked() {
+                    let (look, live) = current;
+                    self.mixes.push(Mix {
+                        id: self.mixes.iter().map(|m| m.id + 1).max().unwrap_or(1),
+                        name: String::new(),
+                        look,
+                        live,
+                    });
+                }
+            }
+        });
+        if !self.mixes.is_empty() {
+            automatic(ui, &mut self.automation, &self.mixes, background, tint);
+        }
+        ui.add_space(6.0);
+        widgets::group(ui, "Music and screen", "PC  ·  Nothing is recorded");
         if limits.contains(&Reach::BuiltInOnly) {
             note(ui, "Some of these lights don't react to live effects.");
         }
@@ -747,7 +843,13 @@ impl App {
             .copied()
             .filter(|p| !p.is_tool())
             .collect();
-        for row in patterns.chunks(columns) {
+        let (senses, patterns): (Vec<_>, Vec<_>) =
+            patterns.into_iter().partition(|p| p.sense().is_some());
+        for row in senses.chunks(columns).chain(patterns.chunks(columns)) {
+            if row[0] == patterns[0] {
+                ui.add_space(6.0);
+                widgets::group(ui, "Live", "PC  ·  Low CPU use");
+            }
             ui.horizontal(|ui| {
                 for &p in row {
                     let tuned = self.tuning.apply(live, p);
@@ -757,6 +859,7 @@ impl App {
                     let selected = power && live.pattern == Some(p);
                     if tile(
                         ui,
+                        "",
                         vec2(width, tile_height),
                         power,
                         LookIcon::Live(p),
@@ -774,7 +877,7 @@ impl App {
         }
 
         ui.add_space(6.0);
-        widgets::group(ui, false);
+        widgets::group(ui, "Built in", "Motherboard  ·  No CPU use");
         if limits.contains(&Reach::LiveOnly) {
             note(ui, "Some of these lights only react to Static here.");
         }
@@ -795,6 +898,7 @@ impl App {
                     let selected = power && live.pattern.is_none() && look.effect == e;
                     if tile(
                         ui,
+                        "",
                         vec2(width, tile_height),
                         power,
                         LookIcon::BuiltIn(e),
@@ -972,6 +1076,110 @@ impl App {
         ui.painter()
             .galley(rect.center() - text.size() / 2.0, text, ink);
     }
+}
+
+/// When the app changes to another mix by itself.
+fn automatic(
+    ui: &mut Ui,
+    automation: &mut Automation,
+    mixes: &[Mix],
+    background: bool,
+    tint: Color32,
+) {
+    let name = |mix: &Mix| match (mix.name.as_str(), mix.live.pattern) {
+        ("", Some(pattern)) => pattern.label().to_owned(),
+        ("", None) => mix.look.effect.map_or("Off", Effect::label).to_owned(),
+        (name, _) => name.to_owned(),
+    };
+    widgets::card(ui, |ui| {
+        choose(ui, "Change by itself", |ui| {
+            for (mode, label) in [
+                (Mode::Shuffle, "Shuffle"),
+                (Mode::Schedule, "By time"),
+                (Mode::Off, "Off"),
+            ] {
+                if pill(ui, label, automation.mode == mode, tint).clicked() {
+                    automation.mode = mode;
+                }
+            }
+        });
+        match automation.mode {
+            Mode::Off => return,
+            Mode::Shuffle => {
+                choose(ui, "Minutes between", |ui| {
+                    for every in [60, 30, 10, 5, 1] {
+                        let on = automation.every == every;
+                        if pill(ui, &every.to_string(), on, tint).clicked() {
+                            automation.every = every;
+                        }
+                    }
+                });
+                if mixes.len() < 2 {
+                    note(ui, "Save another mix to have something to change to.");
+                }
+            }
+            Mode::Schedule => {
+                let mut gone = None;
+                for (i, slot) in automation.slots.iter_mut().enumerate() {
+                    ui.horizontal(|ui| {
+                        let (mut hour, mut minute) = (slot.from / 60, slot.from % 60);
+                        let two = |n: f64, _| format!("{n:02}");
+                        ui.add(
+                            DragValue::new(&mut hour)
+                                .range(0..=23)
+                                .speed(0.1)
+                                .custom_formatter(two),
+                        );
+                        ui.label(":");
+                        ui.add(
+                            DragValue::new(&mut minute)
+                                .range(0..=59)
+                                .speed(0.3)
+                                .custom_formatter(two),
+                        );
+                        slot.from = hour * 60 + minute;
+                        let chosen = slot.mix.and_then(|id| mixes.iter().find(|m| m.id == id));
+                        ComboBox::from_id_salt(("mix", i))
+                            .width(140.0)
+                            .selected_text(chosen.map_or("Lights off".to_owned(), name))
+                            .show_ui(ui, |ui| {
+                                for mix in mixes {
+                                    ui.selectable_value(&mut slot.mix, Some(mix.id), name(mix));
+                                }
+                                ui.selectable_value(&mut slot.mix, None, "Lights off");
+                            });
+                        if pill(ui, "Remove", false, tint).clicked() {
+                            gone = Some(i);
+                        }
+                    });
+                }
+                if let Some(i) = gone {
+                    automation.slots.remove(i);
+                }
+                if automation.slots.len() < 8 && pill(ui, "Add a time", false, tint).clicked() {
+                    // Morning first, then evening, then lights off at night.
+                    let (hour, mix) = match automation.slots.len() {
+                        0 => (8, mixes.first()),
+                        1 => (19, mixes.get(1).or(mixes.first())),
+                        _ => (23, None),
+                    };
+                    automation.slots.push(Slot {
+                        from: hour * 60,
+                        mix: mix.map(|m| m.id),
+                    });
+                }
+            }
+        }
+        note(
+            ui,
+            if background {
+                "If you pick something else, it stays until the next change."
+            } else {
+                "Only while this window is open. To change that, turn on \"Keep live effects on \
+                 close\" in Settings."
+            },
+        );
+    });
 }
 
 /// Show the pulse across the idle thumbnail. Hovering, focusing or selecting

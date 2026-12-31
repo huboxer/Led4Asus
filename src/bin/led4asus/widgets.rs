@@ -64,8 +64,10 @@ pub fn pill(ui: &mut Ui, label: &str, selected: bool, tint: Color32) -> Response
 }
 
 /// An effect, shown as the row of LEDs it would light.
+#[expect(clippy::too_many_arguments)]
 pub fn tile(
     ui: &mut Ui,
+    name: &str,
     size: egui::Vec2,
     power: bool,
     icon: LookIcon,
@@ -73,7 +75,7 @@ pub fn tile(
     tint: Color32,
     leds: impl FnOnce(bool) -> Vec<Rgb>,
 ) -> Response {
-    let label = icon.label();
+    let label = if name.is_empty() { icon.label() } else { name };
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, selected, label));
     if !ui.is_rect_visible(rect) {
@@ -589,24 +591,20 @@ pub fn zone_icon(p: &egui::Painter, c: egui::Pos2, i: usize, ink: Color32) {
     }
 }
 
-pub fn group(ui: &mut Ui, live: bool) {
+pub fn group(ui: &mut Ui, title: &str, note: &str) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.), Sense::hover());
     let p = ui.painter();
     let left = p.text(
         r.left_center() + vec2(0., 2.),
         Align2::LEFT_CENTER,
-        if live { "Live" } else { "Built in" },
+        title,
         theme::title(21.),
         INK,
     );
     let right = p.text(
         r.right_center(),
         Align2::RIGHT_CENTER,
-        if live {
-            "PC  ·  Low CPU use"
-        } else {
-            "Motherboard  ·  No CPU use"
-        },
+        note,
         theme::body(12.5),
         SUBTLE,
     );

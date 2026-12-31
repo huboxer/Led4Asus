@@ -10,7 +10,8 @@
 //! - Something new starts dark or outside the strip, and is gone before it starts again.
 //! - Speeds are low enough for an LED to take several frames to light up.
 //!
-//! The test `lights_change_gradually` measures this for every effect.
+//! The test `lights_change_gradually` measures this for every effect. Those that follow music
+//! may change faster, because a beat that fades in slowly comes too late.
 
 use std::f64::consts::{PI, TAU};
 
@@ -18,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::pattern::{Pattern, dim, hue, mix, random};
 use crate::protocol::Rgb;
+use crate::senses::Input;
 
 const BLACK: Rgb = Rgb(0, 0, 0);
 const WHITE: Rgb = Rgb(255, 255, 255);
@@ -200,6 +202,13 @@ impl Colors {
     }
 }
 
+/// Moves a colour away from grey, or towards it if `amount` is below 1.
+fn vivid(Rgb(r, g, b): Rgb, amount: f64) -> Rgb {
+    let grey = (f64::from(r) + f64::from(g) + f64::from(b)) / 3.0;
+    let move_away = |v: u8| (grey + (f64::from(v) - grey) * amount).clamp(0.0, 255.0) as u8;
+    Rgb(move_away(r), move_away(g), move_away(b))
+}
+
 /// Adds light, as two lamps on the same spot would.
 fn add(a: Rgb, b: Rgb) -> Rgb {
     Rgb(
@@ -280,8 +289,20 @@ impl Pattern {
             Pattern::Radar | Pattern::Fireflies | Pattern::DigitalRain => Palette::Forest,
             Pattern::Bounce => Palette::Candy,
             Pattern::Chomper => Palette::Arcade,
+            Pattern::BeatPulse | Pattern::SoundWaves => Palette::Neon,
+            Pattern::Equalizer | Pattern::SoundMeter => Palette::Rainbow,
             _ => Palette::Mine,
         }
+    }
+
+    /// Whether the user can choose its colours.
+    pub fn takes_colors(self) -> bool {
+        self != Pattern::ScreenColors
+    }
+
+    /// Whether its speed makes a difference.
+    pub fn has_speed(self) -> bool {
+        !matches!(self, Pattern::SoundMeter | Pattern::ScreenColors)
     }
 
     /// Whether it needs both of the user's colours, or only the first.
@@ -297,6 +318,7 @@ impl Pattern {
                 | Pattern::DigitalRain
                 | Pattern::Heartbeat
         ) && !self.is_tool()
+            && self.takes_colors()
     }
 
     /// What `Style::size` changes, if anything.
@@ -322,9 +344,14 @@ impl Pattern {
             Pattern::Stacker => "Blocks",
             Pattern::Chomper => "Size",
             Pattern::PingPong => "Paddles",
+            Pattern::SoundMeter => "Reach",
+            Pattern::SoundWaves => "Stretch",
+            Pattern::ScreenColors => "Colour",
             Pattern::Sunrise
             | Pattern::Heartbeat
             | Pattern::Beacon
+            | Pattern::BeatPulse
+            | Pattern::Equalizer
             | Pattern::CountLeds
             | Pattern::Solid => return None,
         })
@@ -345,6 +372,10 @@ impl Pattern {
                 | Pattern::Bounce
                 | Pattern::Stacker
                 | Pattern::Chomper
+                | Pattern::Equalizer
+                | Pattern::SoundMeter
+                | Pattern::SoundWaves
+                | Pattern::ScreenColors
         )
     }
 
@@ -373,6 +404,9 @@ impl Pattern {
                 | Pattern::Stacker
                 | Pattern::Chomper
                 | Pattern::PingPong
+                | Pattern::Equalizer
+                | Pattern::SoundMeter
+                | Pattern::SoundWaves
         )
     }
 }
@@ -381,14 +415,21 @@ impl Pattern {
 const BACKGROUND: f64 = 0.4;
 
 /// One frame with the user's adjustments.
-pub fn frame(pattern: Pattern, time: f64, count: usize, style: &Style, colors: Colors) -> Vec<Rgb> {
+pub fn frame(
+    pattern: Pattern,
+    time: f64,
+    count: usize,
+    style: &Style,
+    colors: Colors,
+    input: &Input,
+) -> Vec<Rgb> {
     if pattern.is_tool() {
-        return draw(pattern, time, count, 1.0, colors);
+        return draw(pattern, time, count, 1.0, colors, input);
     }
     let size = f64::from(style.size.clamp(*SIZES.start(), *SIZES.end())) / 100.0;
     let mirror = style.mirror && pattern.can_mirror();
     let drawn = if mirror { count.div_ceil(2) } else { count };
-    let mut leds = draw(pattern, time, drawn, size, colors);
+    let mut leds = draw(pattern, time, drawn, size, colors, input);
     if style.reverse {
         leds.reverse();
     }
@@ -405,7 +446,14 @@ pub fn frame(pattern: Pattern, time: f64, count: usize, style: &Style, colors: C
 }
 
 /// One frame of `count` LEDs. `size` is 1 as designed.
-fn draw(pattern: Pattern, time: f64, count: usize, size: f64, colors: Colors) -> Vec<Rgb> {
+fn draw(
+    pattern: Pattern,
+    time: f64,
+    count: usize,
+    size: f64,
+    colors: Colors,
+    input: &Input,
+) -> Vec<Rgb> {
     let n = count as f64;
     let t = time;
     let c = &colors;
@@ -417,6 +465,33 @@ fn draw(pattern: Pattern, time: f64, count: usize, size: f64, colors: Colors) ->
             .collect()
     };
     match pattern {
+        // Never fully dark, so that silence doesn't look like something is broken.
+        Pattern::BeatPulse => {
+            let beat = f64::from(input.sound.beat);
+            each(&|_, _, u| dim(c.at(t * 0.05 + u * 0.2), 0.1 + 0.9 * beat))
+        }
+        Pattern::Equalizer => each(&|_, _, u| {
+            let level = input.sound.band(u);
+            dim(c.at(u * 0.8 + t * 0.02), 0.05 + 0.95 * level)
+        }),
+        Pattern::SoundMeter => {
+            // It can leap far, so its end is wide.
+            let edge = (edge * 1.8).max(n * 0.38);
+            let reach = f64::from(input.sound.level) * size * (n + edge);
+            each(&|_, x, u| dim(c.at(u * 0.5), 0.05 + 0.95 * smooth((reach - x) / edge)))
+        }
+        Pattern::SoundWaves => each(&|_, _, u| {
+            let beat = input.sound.earlier(u * 0.9 / size);
+            dim(c.at(t * 0.05 - u * 0.4), 0.05 + 0.95 * beat)
+        }),
+        Pattern::ScreenColors => {
+            let screen = &input.screen;
+            each(&|_, _, u| {
+                let at = (u * screen.len() as f64 - 0.5).clamp(0.0, (screen.len() - 1) as f64);
+                let next = (at as usize + 1).min(screen.len() - 1);
+                vivid(mix(screen[at as usize], screen[next], at.fract()), size)
+            })
+        }
         Pattern::RainbowFlow => each(&|_, x, _| c.at(x / n / size - t * 0.25)),
         Pattern::TwoColorWave => each(&|_, x, _| {
             let turn = 2.0 * x / n / size - t * 0.4;
@@ -820,7 +895,7 @@ fn chomper(t: f64, count: usize, size: f64, c: &Colors) -> Vec<Rgb> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pattern::Live;
+    use crate::pattern::{Live, Sense};
     use clap::ValueEnum;
 
     const ORANGE: Rgb = Rgb(255, 128, 0);
@@ -881,6 +956,11 @@ mod tests {
         for pattern in effects() {
             // Longer strips have more LEDs to cross in the same time.
             for (leds, most) in [(3, 0.2), (6, 0.2), (12, 0.2), (60, 0.35), (120, 0.35)] {
+                let most = if pattern.sense() == Some(Sense::Sound) {
+                    0.5
+                } else {
+                    most
+                };
                 let live = live(pattern, leds, Style::default());
                 let mut last = live.frame(0.0, ORANGE);
                 for i in 1..9000 {
@@ -940,7 +1020,7 @@ mod tests {
 
     #[test]
     fn my_colours_use_exactly_what_the_window_asks_for() {
-        for pattern in effects() {
+        for pattern in effects().filter(|p| p.takes_colors()) {
             let palette = Some(Palette::Mine);
             let mine = live(
                 pattern,

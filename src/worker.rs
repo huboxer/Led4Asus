@@ -10,10 +10,12 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 
+use crate::automation::until_next_minute;
 use crate::device::{Controller, Transport};
 use crate::lighting::{MAX_HEADERS, Settings, led_levels};
 use crate::pattern::Live;
 use crate::protocol::{self, Config, DIRECT_BOARD, Layout, MAX_ARGB_LEDS, Packet, Rgb, ZoneKind};
+use crate::senses::Senses;
 use crate::usage::Reading;
 use crate::wiring::Reach;
 
@@ -271,36 +273,46 @@ impl Drop for Worker {
     }
 }
 
-/// Shows `settings` and draws their live patterns until `pause` returns true. `pause`
-/// sleeps for the given time. Keeps trying if the controller isn't there.
+/// Shows what `lights` returns and draws its live patterns until `pause` returns true.
+/// `lights` is asked before each frame, and `pause` sleeps for the given time. Keeps trying
+/// if the controller isn't there.
 ///
 /// With a `position`, another program may still be drawing. Once connected, `take_over`
 /// tells it to stop and returns whether it was there; if so, the lights carry on without
 /// being set up again.
 pub fn run_live(
     open: impl Fn() -> Result<Device>,
-    settings: Settings,
+    mut lights: impl FnMut() -> Settings,
     position: Option<Position>,
     take_over: impl FnOnce() -> bool,
     mut pause: impl FnMut(Duration) -> bool,
 ) {
     let mut session = Session::new(open);
-    session.wanted = Some(settings);
     if let Some(position) = position {
+        let settings = lights();
+        session.wanted = Some(settings);
         // After an error the loop below starts from scratch.
         let _ = session.join(position, settings, take_over);
     }
     let mut retry = RETRY;
-    let mut next_frame = Instant::now();
+    let mut next = Instant::now();
     loop {
-        if session.draw().is_ok() {
-            retry = RETRY;
-            next_frame = session.next_frame(next_frame);
-        } else {
-            next_frame = Instant::now() + retry;
-            retry = (retry * 2).min(MAX_RETRY);
+        // After sleep the controller may be back on its stored effect, so start over.
+        if next.elapsed() > SLEPT {
+            session.link = None;
         }
-        if pause(next_frame.saturating_duration_since(Instant::now())) {
+        if session.step(lights()).is_err() {
+            next = Instant::now() + retry;
+            retry = (retry * 2).min(MAX_RETRY);
+        } else {
+            retry = RETRY;
+            next = if session.animating() {
+                session.next_frame(next.min(Instant::now()))
+            } else {
+                Instant::now() + until_next_minute()
+            };
+        }
+        if pause(next.saturating_duration_since(Instant::now())) {
             break;
         }
     }
@@ -343,6 +355,7 @@ struct Session<F> {
     sent: Vec<Option<(Vec<Packet>, Instant)>>,
     /// Updated with every frame
     position: Arc<Mutex<Position>>,
+    senses: Senses,
 }
 
 impl<F: Fn() -> Result<Device>> Session<F> {
@@ -356,6 +369,7 @@ impl<F: Fn() -> Result<Device>> Session<F> {
             lit: [MAX_ARGB_LEDS; MAX_HEADERS],
             sent: Vec::new(),
             position: Arc::default(),
+            senses: Senses::default(),
         }
     }
 
@@ -382,6 +396,21 @@ impl<F: Fn() -> Result<Device>> Session<F> {
             // The old handle can die when the PC sleeps, so try once with a new one.
             Err(_) if had_link => self.attempt(request.save),
             result => result,
+        }
+    }
+
+    /// Shows `settings` if they aren't showing yet, and draws a frame if they are live.
+    fn step(&mut self, settings: Settings) -> Result<()> {
+        if self.wanted != Some(settings) || (self.link.is_none() && !settings.is_live()) {
+            self.handle(Request {
+                settings: Some(settings),
+                save: false,
+            })?;
+        }
+        if settings.is_live() {
+            self.draw()
+        } else {
+            Ok(())
         }
     }
 
@@ -415,6 +444,9 @@ impl<F: Fn() -> Result<Device>> Session<F> {
                     // Those may have lit whole strips.
                     self.lit = [MAX_ARGB_LEDS; MAX_HEADERS];
                 }
+            }
+            if !settings.is_live() {
+                self.senses.close();
             }
             if !link.shown.is_some_and(|s| s.is_live()) {
                 self.last_draw = Instant::now();
@@ -488,6 +520,9 @@ impl<F: Fn() -> Result<Device>> Session<F> {
             self.phases[0] = self.phases[1];
         }
         *self.position.lock().unwrap() = Position::now(self.phases);
+        let patterns = [board.pattern, argb.pattern];
+        let follow_games = settings.setup.follow_games;
+        let input = self.senses.read(patterns, follow_games, self.phases[1]);
 
         let mut headers = 0..MAX_HEADERS;
         self.sent.resize(controller.layout.zones.len(), None);
@@ -511,7 +546,7 @@ impl<F: Fn() -> Result<Device>> Session<F> {
                 }
             };
             let mut colors: Vec<Rgb> = live
-                .frame(phase, color)
+                .frame_with(phase, color, &input)
                 .into_iter()
                 .map(|c| led_levels(settings.dim(c)))
                 .collect();
@@ -562,6 +597,7 @@ mod tests {
     use crate::pattern::Pattern;
     use crate::protocol::Effect;
     use anyhow::bail;
+    use std::cell::Cell;
 
     fn settings(red: u8) -> Settings {
         let look = Look {
@@ -607,7 +643,7 @@ mod tests {
 
     #[test]
     fn reconnects_once_when_the_link_dies() {
-        let opened = std::cell::Cell::new(0);
+        let opened = Cell::new(0);
         let mut session = Session::new(|| {
             opened.set(opened.get() + 1);
             let dying = opened.get() == 1;
@@ -698,7 +734,7 @@ mod tests {
         let mut frames = 0;
         run_live(
             open,
-            live(Pattern::CountLeds),
+            || live(Pattern::CountLeds),
             None,
             || false,
             |_| {
@@ -713,7 +749,7 @@ mod tests {
 
     #[test]
     fn background_waits_longer_and_longer_for_a_missing_controller() {
-        let tries = std::cell::Cell::new(0);
+        let tries = Cell::new(0);
         let open = || {
             tries.set(tries.get() + 1);
             if tries.get() <= 12 {
@@ -724,7 +760,7 @@ mod tests {
         let mut waits = Vec::new();
         run_live(
             open,
-            live(Pattern::Comet),
+            || live(Pattern::Comet),
             None,
             || false,
             |time| {
@@ -806,7 +842,7 @@ mod tests {
             let mut frames = 0;
             run_live(
                 open,
-                s,
+                || s,
                 None,
                 || false,
                 |time| {
@@ -844,6 +880,49 @@ mod tests {
     }
 
     #[test]
+    fn lights_that_change_by_themselves_are_sent_once_and_never_saved() {
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let open = || Ok(Box::new(Simulated::recording(sent.clone())) as Device);
+        let built_in = |effect| {
+            Settings::new(Look {
+                effect: Some(effect),
+                color: Rgb(255, 0, 0),
+            })
+        };
+        let turn = Cell::new(0);
+        let lights = || match turn.get() {
+            0..5 => built_in(Effect::Rainbow),
+            5..10 => live(Pattern::Comet),
+            _ => built_in(Effect::Static),
+        };
+        let mut count = Vec::new();
+        run_live(
+            open,
+            lights,
+            None,
+            || false,
+            |wait| {
+                let live = (5..10).contains(&turn.get());
+                assert_eq!(wait < Duration::from_secs(1) && live, live, "{wait:?}");
+                count.push(sent.lock().unwrap().len());
+                turn.set(turn.get() + 1);
+                turn.get() == 15
+            },
+        );
+        assert_eq!(
+            count[0], count[4],
+            "nothing to do while a built-in effect runs"
+        );
+        assert!(count[4] < count[5]);
+        assert!(
+            count[9] < count[10],
+            "the next one replaces the live effect"
+        );
+        assert_eq!(count[10], count[14]);
+        assert!(!sent.lock().unwrap().iter().any(|p| p[1] == 0x3F));
+    }
+
+    #[test]
     fn giving_the_lights_back_brings_back_the_built_in_effect() {
         let sent = Arc::new(Mutex::new(Vec::new()));
         let open = || Ok(Box::new(Simulated::recording(sent.clone())) as Device);
@@ -865,7 +944,7 @@ mod tests {
             let position = Position::now([0.25, 7.5]);
             // As it arrives on the command line.
             let position: Position = position.to_string().parse().unwrap();
-            run_live(open, s, Some(position), || there, |_| true);
+            run_live(open, || s, Some(position), || there, |_| true);
 
             let sent = sent.lock().unwrap();
             let set_up = sent.iter().any(|p| p[1] == 0x35);

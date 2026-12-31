@@ -49,6 +49,11 @@ impl LookIcon {
             Live(Pattern::Stacker) => "Blocks slide in and pile up",
             Live(Pattern::Chomper) => "A hungry dot, chased by ghosts",
             Live(Pattern::PingPong) => "A ball flies between two paddles",
+            Live(Pattern::BeatPulse) => "All lights jump with the beat",
+            Live(Pattern::Equalizer) => "Deep sounds on one end, high on the other",
+            Live(Pattern::SoundMeter) => "Louder music fills more of the strip",
+            Live(Pattern::SoundWaves) => "Each beat travels along the strip",
+            Live(Pattern::ScreenColors) => "Matches your main screen, left to right",
             BuiltIn(Some(Static)) => "Steady light in one colour",
             BuiltIn(Some(Breathing)) => "One colour fades in and out",
             BuiltIn(Some(Flashing)) => "One colour blinks on and off",
@@ -152,6 +157,21 @@ impl LookIcon {
             }
             Live(Pattern::PingPong) => {
                 "#........ #.......# #...*...# #..***..# #...*...# #.......# ........#"
+            }
+            Live(Pattern::BeatPulse) => {
+                "..ppppp.. .p.....p. p..vvv..p p..v*v..p p..vvv..p .p.....p. ..ppppp.."
+            }
+            Live(Pattern::Equalizer) => {
+                ".....y... .....y... .g...y... .g.y.y.r. .g.y.y.r. bg.y.o.r. bg.y.o.rv"
+            }
+            Live(Pattern::SoundMeter) => {
+                "........r ......o.r ....y.o.r ..g.y.o.r g.g.y.o.r g.g.y.o.r"
+            }
+            Live(Pattern::SoundWaves) => {
+                "...#..... .#.#...#. .#.#.#.#. ##.#.#.## .#.#.#.#. .#.#...#. ...#....."
+            }
+            Live(Pattern::ScreenColors) => {
+                "######### #rroyggb# #rroyggb# #rroyggb# ######### ...###... ..#####.."
             }
             BuiltIn(Some(Static)) => {
                 "...xxx... ..x###x.. .x#####x. .x#####x. .x#####x. ..x###x.. ...xxx..."

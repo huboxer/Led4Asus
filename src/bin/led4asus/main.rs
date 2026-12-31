@@ -13,13 +13,16 @@ mod widgets;
 
 use std::time::{Duration, Instant};
 
+use aura::automation::{Automation, Mix, Mode, Plan, Show, until_next_minute};
 use aura::autosave::AutoSave;
 use aura::background::{self, NAME};
 use aura::device::{self, Simulated, Transport};
 use aura::effects::{Palette, Style};
+use aura::fullscreen::Games;
 use aura::lighting::{BOARD_LEDS, Look, Settings, Smoothness};
 use aura::pattern::{Live, Pattern, built_in_frame};
 use aura::protocol::{Effect, Rgb};
+use aura::senses::{self, Input};
 use aura::usage::Reading;
 use aura::worker::{Info, Status, Worker};
 use eframe::egui::{self, Color32, TextureHandle, TextureOptions, Ui};
@@ -168,6 +171,7 @@ impl Remembered {
     fn tint(&self, zone: Zone) -> Color32 {
         let (look, live) = self.parts(zone);
         let own = match live.palette() {
+            _ if live.pattern == Some(Pattern::ScreenColors) => return theme::GOLD,
             Some(Palette::Mine) => look.color,
             Some(Palette::Rainbow) => return theme::GOLD,
             Some(_) => live.colors(look.color).at(0.25),
@@ -258,12 +262,20 @@ impl Costs {
     }
 }
 
+const MIXES: &str = "mixes";
+const AUTOMATION: &str = "automation";
+
 struct App {
     state: Remembered,
     tuning: Tuning,
+    /// Effects saved with their colours and adjustments
+    mixes: Vec<Mix>,
+    automation: Automation,
+    /// The last automatic change. What the user picks afterwards stays until the next one.
+    followed: Option<Show>,
     demo: bool,
     /// What the background program was last set up for
-    synced: Option<(Settings, bool)>,
+    synced: Option<(Plan, bool)>,
     status: Option<Status>,
     /// The controller, once it has answered
     info: Option<Info>,
@@ -277,6 +289,7 @@ struct App {
     checking: Option<Checking>,
     copied_at: Option<Instant>,
     costs: Costs,
+    games: Games,
     autosave: AutoSave,
     saved_at: Option<Instant>,
     worker: Worker,
@@ -313,6 +326,22 @@ impl App {
         if state.settings.live.pattern == Some(Pattern::CountLeds) {
             state.settings.live.pattern = None;
         }
+        let mixes: Vec<Mix> = cc
+            .storage
+            .and_then(|s| eframe::get_value(s, MIXES))
+            .unwrap_or_default();
+        let (automation, followed): (Automation, _) = cc
+            .storage
+            .and_then(|s| eframe::get_value(s, AUTOMATION))
+            .unwrap_or_default();
+        let mut plan = Plan {
+            settings: state.settings,
+            automation,
+            mixes,
+            followed,
+        };
+        let changed = plan.follow();
+        state.settings = plan.settings;
         // Now, so that it doesn't look like a change to save later.
         state.copy_if_linked();
         let mut tuning: Tuning = cc
@@ -325,7 +354,7 @@ impl App {
         let worker = Worker::start(open, move || ctx.request_repaint());
         // Live patterns stop with the window, so pick up where the last one left off.
         // Built-in effects keep running by themselves and are left alone.
-        if state.settings.applied().is_live() {
+        if changed || state.settings.applied().is_live() {
             worker.show(state.settings.applied());
         }
         let blank = egui::ColorImage::filled([scene::WIDTH, scene::HEIGHT], theme::BACKGROUND);
@@ -333,6 +362,9 @@ impl App {
         Self {
             state,
             tuning,
+            mixes: plan.mixes,
+            automation: plan.automation,
+            followed: plan.followed,
             demo,
             synced: None,
             status: None,
@@ -343,6 +375,7 @@ impl App {
             checking: None,
             copied_at: None,
             costs: Costs::default(),
+            games: Games::new(),
             autosave: AutoSave::new(&state.settings.applied()),
             saved_at: None,
             worker,
@@ -378,16 +411,50 @@ impl App {
         s
     }
 
+    /// The lights and everything that changes them by itself.
+    fn plan(&self) -> Plan {
+        Plan {
+            settings: self.state.settings,
+            automation: self.automation.clone(),
+            mixes: self.mixes.clone(),
+            followed: self.followed,
+        }
+    }
+
+    /// Changes the lights if it is time to.
+    fn follow(&mut self) -> bool {
+        // Not in the middle of a light check or the guide.
+        if self.automation.mode == Mode::Off && self.followed.is_none()
+            || self.checking.is_some()
+            || self.guide.is_some()
+        {
+            return false;
+        }
+        let mut plan = self.plan();
+        let changed = plan.follow();
+        self.followed = plan.followed;
+        if changed {
+            self.state.settings = plan.settings;
+            self.state.copy_if_linked();
+            let settings = self.state.settings.applied();
+            self.autosave.follow(&settings, Instant::now());
+        }
+        changed
+    }
+
     /// Prepares the background program for the current lights, or removes it.
     fn sync(&mut self) {
-        let wanted = (self.state.settings.applied(), self.state.background);
-        if self.demo || self.synced == Some(wanted) {
+        let mut plan = self.plan();
+        // It doesn't need the names, and this way typing one doesn't write a file.
+        plan.mixes.iter_mut().for_each(|mix| mix.name.clear());
+        let wanted = (plan, self.state.background);
+        if self.demo || self.synced.as_ref() == Some(&wanted) {
             return;
         }
-        self.synced = Some(wanted);
         if let Err(error) = background::sync(&wanted.0, wanted.1) {
             self.status = Some(Status::Failed(format!("{error:#}")));
         }
+        self.synced = Some(wanted);
     }
 
     fn connected(&self) -> bool {
@@ -464,8 +531,10 @@ impl App {
             return vec![Rgb(0, 0, 0); count];
         }
         let split = settings.split;
-        let mut leds = if live.pattern.is_some() {
-            live.frame(phase, look.color)
+        let mut leds = if let Some(pattern) = live.pattern {
+            // What the real lights react to, if they are being drawn.
+            let input = senses::latest().unwrap_or_else(|| Input::pretend(pattern, phase));
+            live.frame_with(phase, look.color, &input)
         } else if zone == Zone::Board && split.on && look.effect.is_some_and(Effect::takes_color) {
             let own = [look.color, split.others[0], split.others[1]];
             (0..count)
@@ -540,6 +609,11 @@ impl App {
         let moving = picture.is_some()
             || self.state.moves(Zone::Board)
             || self.state.moves(Zone::Components);
+        // Drawing behind a game would only take time from it.
+        if !focused && self.games.playing() {
+            ctx.request_repaint_after(Duration::from_secs(2));
+            return;
+        }
         let wait = match (moving || !settled, focused) {
             (true, true) => 33,
             (true, false) => 100,
@@ -556,6 +630,18 @@ impl App {
 }
 
 impl eframe::App for App {
+    /// Also runs while the window is hidden, so that the lights still change on time.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.follow() {
+            self.worker.show(self.shown());
+            self.sync();
+            ctx.request_repaint();
+        }
+        if self.automation.mode != Mode::Off {
+            ctx.request_repaint_after(until_next_minute());
+        }
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         if let Some(status) = self.worker.latest_status() {
             match &status {
@@ -603,7 +689,7 @@ impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         let settings = self.state.settings.applied();
         let live =
-            !self.demo && background::sync(&settings, self.state.background).unwrap_or(false);
+            !self.demo && background::sync(&self.plan(), self.state.background).unwrap_or(false);
         if !self.demo {
             background::hide_window(NAME);
         }
@@ -623,6 +709,8 @@ impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, eframe::APP_KEY, &self.state);
         eframe::set_value(storage, Tuning::KEY, &self.tuning);
+        eframe::set_value(storage, MIXES, &self.mixes);
+        eframe::set_value(storage, AUTOMATION, &(&self.automation, self.followed));
     }
 }
 

@@ -8,10 +8,17 @@ Unofficial: not made or supported by ASUS.
 
 - **26 live effects**, drawn by your PC. Change their colours, speed, size and direction, mirror
   them, or add a background. Movement stays smooth on short strips, such as a fan with 12 LEDs.
+- **5 effects that follow your PC**: four move to the music it plays, and one matches the colours on
+  your main screen. Screen colours are experimental.
+- **Your own mixes.** Save an effect with its colours and adjustments, and give it a name. They can also
+  change by themselves, at set times or shuffled every few minutes.
 - **17 built-in effects**, run by the motherboard itself. They use no CPU at all.
 - Separate looks for the motherboard and for what is connected to its ARGB headers.
-- Live effects carry on after you close the window, through a tiny background program. It only runs
-  while a live effect is on.
+- All of this carries on after you close the window, through a tiny background program. It only runs
+  while something needs it.
+
+*Mixes, and the effects that follow music and the screen, are part of version 0.7.0. It isn't released
+yet, so the download doesn't have them.*
 
 ## Will it work with my motherboard?
 
@@ -32,6 +39,33 @@ only describe the hardware.
 
 The programs aren't signed, so Windows may show a blue warning the first time. If you trust them, choose
 **More info**, then **Run anyway**.
+
+## Update
+
+There are no automatic updates, because Led4Asus never connects to the internet. The version you have is
+at the bottom of **Settings**.
+
+1. Close the Led4Asus window.
+2. Download the zip from the [latest release](https://github.com/huboxer/Led4Asus/releases/latest) and
+   unpack it in a **new** folder where it can stay, not over the old one.
+3. Open the new `Led4Asus.exe`. Your settings are still there, and the startup entry now points to the
+   new folder.
+4. Delete the old folder.
+
+Don't run the uninstaller to update. It would delete your settings too.
+
+<details>
+<summary>Why not over the old folder?</summary>
+
+With a live effect, a small program keeps running after you close the window, and Windows doesn't
+replace the files of a running program. If you do want to keep the same folder, close the window and run
+this in PowerShell in that folder first. Then unpack the new files over the old ones.
+
+```powershell
+.\Led4Asus-live.exe --stop
+```
+
+</details>
 
 ## Remove Armoury Crate
 
@@ -56,7 +90,8 @@ For everyone who, like me, needs to know exactly what is running on their PC.
 **With a built-in effect: nothing.** The motherboard's own chip draws it and remembers it, also after a
 restart. There is no background program and no startup entry.
 
-**With a live effect: one small program.** The PC has to draw every frame, so something has to run.
+**With a live effect, or mixes that change by themselves: one small program.** The PC has to draw every
+frame or watch the clock, so something has to run.
 
 - While the window is open, the window draws the lights.
 - When you close it, it starts `Led4Asus-live.exe`, which carries on from the same point in the
@@ -66,9 +101,23 @@ restart. There is no background program and no startup entry.
 - It starts when you sign in to Windows. Until then, the motherboard shows the last built-in effect it
   saved.
 
+**Music and screen effects** need to know what your PC is playing or showing. Led4Asus only reads that
+while such an effect is on. It turns it into a few numbers or colours right away, and never records,
+saves or sends anything. It never uses the microphone.
+
+- **Games:** while a game fills your main screen, screen colours pause and give the screen back to
+  Windows, because reading it can turn G-Sync or FreeSync off. The lights keep their last colours. You
+  can choose **Follow** instead. Films in a browser or video player are still followed.
+- It looks at 18 thin lines of the picture about 15 times a second, never at the whole picture.
+- After 20 seconds of silence it stops listening, so that your PC can go to sleep.
+- To see what this costs on your PC, run `.\Led4Asus-cli.exe check-senses` in the app's folder.
+
+**If your mixes change by themselves**, the program stays, but between two built-in effects it only
+checks the clock once a minute. Those changes aren't saved in the motherboard, to spare its memory.
+
 Turn off **Settings > Power & startup > Keep live effects on close** if you don't want this. Live effects
-then end with the window. Choosing a built-in effect or turning the lights off also removes the startup
-entry.
+and automatic changes then end with the window. The startup entry is removed as soon as nothing needs
+it.
 
 These are all the places it uses. It doesn't need administrator rights, install any drivers or services,
 or connect to the internet.
@@ -77,7 +126,7 @@ or connect to the internet.
 |---|---|
 | The programs | The folder you unpacked |
 | Settings | `%APPDATA%\Led4Asus` |
-| Startup entry, only with a live effect | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value `Led4Asus` |
+| Startup entry, only while something needs it | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value `Led4Asus` |
 | The last built-in effect | The motherboard's own memory |
 
 If you move the folder, open Led4Asus once from the new place. That corrects the startup entry.

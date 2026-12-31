@@ -124,6 +124,8 @@ pub struct Setup {
     pub header_leds: [u8; MAX_HEADERS],
     pub smoothness: Smoothness,
     pub wiring: Wiring,
+    /// Screen colours also follow full-screen games, which can disturb G-Sync and the like
+    pub follow_games: bool,
 }
 
 impl Setup {

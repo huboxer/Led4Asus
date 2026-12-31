@@ -1,5 +1,5 @@
-//! Draws the chosen live pattern while the window is closed. Exits right away if there is
-//! none. `--stop` ends a running copy; `--demo` runs without the LED controller.
+//! Draws the chosen live pattern and changes the lights by the clock while the window is
+//! closed. Exits right away if neither is needed. `--stop` ends a running copy; `--demo` runs without the LED controller.
 // The name people see.
 #![allow(non_snake_case)]
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -14,10 +14,10 @@ fn main() {
         background::stop();
         return;
     }
-    let Ok(settings) = background::load() else {
+    let Ok(plan) = background::load() else {
         return;
     };
-    if !settings.is_live() {
+    if !plan.needs_program() {
         return;
     }
     let Some(turn) = Turn::claim() else {
@@ -41,5 +41,7 @@ fn main() {
     if position.is_none() {
         background::lower_priority();
     }
-    run_live(open, settings, position, take_over, |time| turn.wait(time));
+    run_live(open, plan.lights(), position, take_over, |time| {
+        turn.wait(time)
+    });
 }

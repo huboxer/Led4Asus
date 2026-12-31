@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
+use crate::automation::Plan;
 use crate::lighting::Settings;
 use crate::worker::Position;
 
@@ -67,21 +68,32 @@ fn adopt(base: &Path) {
 }
 
 /// What the background program should show.
-pub fn load() -> Result<Settings> {
-    Ok(ron::from_str(&fs::read_to_string(settings_file()?)?)?)
+pub fn load() -> Result<Plan> {
+    parse(&fs::read_to_string(settings_file()?)?)
 }
 
-/// Registers the background program to start with Windows if `settings` need it, and
-/// removes it if they don't. Returns whether it is needed.
-pub fn sync(settings: &Settings, enabled: bool) -> Result<bool> {
-    let needed = enabled && settings.is_live();
+fn parse(text: &str) -> Result<Plan> {
+    // Before version 0.7 there was nothing but the lights.
+    ron::from_str(text)
+        .or_else(|error| {
+            ron::from_str::<Settings>(text)
+                .map(Plan::new)
+                .map_err(|_| error)
+        })
+        .context("the settings for the background program are damaged")
+}
+
+/// Registers the background program to start with Windows if `plan` needs it, and removes
+/// it if not. Returns whether it is needed.
+pub fn sync(plan: &Plan, enabled: bool) -> Result<bool> {
+    let needed = enabled && plan.needs_program();
     let file = settings_file()?;
     if needed {
         let program = program()?;
         fs::create_dir_all(file.parent().context("no settings folder")?)?;
         // Written aside first, so a crash can't leave half a file.
         let draft = file.with_extension("new");
-        fs::write(&draft, ron::to_string(settings)?)?;
+        fs::write(&draft, ron::to_string(plan)?)?;
         fs::rename(&draft, &file)?;
         os::set_startup(Some(&program))?;
     } else {
@@ -487,6 +499,15 @@ mod os {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_from_before_automatic_changes_still_load() {
+        let mut settings = Settings::new(crate::lighting::Look::OFF);
+        settings.live.pattern = Some(crate::pattern::Pattern::Comet);
+        let old = ron::to_string(&settings).unwrap();
+        assert_eq!(parse(&old).unwrap(), Plan::new(settings));
+        assert!(parse("(").is_err());
+    }
 
     #[test]
     fn old_settings_move_once_and_never_replace_new_ones() {
