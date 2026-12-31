@@ -17,6 +17,7 @@ use aura::automation::{Automation, Mix, Mode, Plan, Show, until_next_minute};
 use aura::autosave::AutoSave;
 use aura::background::{self, NAME};
 use aura::device::{self, Simulated, Transport};
+use aura::display::Displays;
 use aura::effects::{Palette, Style};
 use aura::fullscreen::Games;
 use aura::lighting::{BOARD_LEDS, Look, Settings, Smoothness};
@@ -290,6 +291,7 @@ struct App {
     copied_at: Option<Instant>,
     costs: Costs,
     games: Games,
+    displays: Displays,
     autosave: AutoSave,
     saved_at: Option<Instant>,
     worker: Worker,
@@ -376,6 +378,7 @@ impl App {
             copied_at: None,
             costs: Costs::default(),
             games: Games::new(),
+            displays: Displays::default(),
             autosave: AutoSave::new(&state.settings.applied()),
             saved_at: None,
             worker,

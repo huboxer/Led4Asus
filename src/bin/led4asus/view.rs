@@ -64,6 +64,9 @@ fn resting(pattern: Pattern) -> f64 {
         Pattern::Twinkle => 0.2,
         Pattern::Fire => 35.9,
         Pattern::DigitalRain => 31.85,
+        Pattern::BassBloom => 1.24,
+        Pattern::Stardust => 2.85,
+        Pattern::Duet => 0.62,
         _ => RESTING,
     }
 }
@@ -425,6 +428,7 @@ impl App {
         let mut split = self.state.settings.split;
         let mut palette = self.state.palette;
         let mut follow_games = self.state.settings.setup.follow_games;
+        let mut display = self.state.settings.setup.display;
         let (look, live) = self.state.parts_mut();
         let mut picked = false;
         let own_color = match live.palette() {
@@ -453,7 +457,25 @@ impl App {
             }
             picked |= adjust(ui, pattern, live, &mut palette, tint);
             if pattern == Pattern::ScreenColors {
-                choose(ui, "While a game fills the screen", |ui| {
+                let selected = match display {
+                    None => "Auto  ·  Main display".to_owned(),
+                    Some(_) => self
+                        .displays
+                        .selected(display)
+                        .map_or_else(|| "Disconnected".to_owned(), |d| d.label()),
+                };
+                choose(ui, "Display", |ui| {
+                    ComboBox::from_id_salt("screen display")
+                        .width(220.)
+                        .selected_text(selected)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut display, None, "Auto  ·  Main display");
+                            for d in self.displays.connected() {
+                                ui.selectable_value(&mut display, Some(d.id), d.label());
+                            }
+                        });
+                });
+                choose(ui, "Full-screen games", |ui| {
                     for (follow, label) in [(true, "Follow"), (false, "Pause")] {
                         if pill(ui, label, follow_games == follow, tint).clicked() {
                             follow_games = follow;
@@ -465,7 +487,7 @@ impl App {
                     if follow_games {
                         "This may turn G-Sync or FreeSync off, or cost some frames."
                     } else {
-                        "Leaves the game alone. Films in a browser or player are still followed."
+                        "Pauses for games on the main or chosen display. Films still work."
                     },
                 );
             }
@@ -490,6 +512,7 @@ impl App {
         }
         self.state.settings.split = split;
         self.state.settings.setup.follow_games = follow_games;
+        self.state.settings.setup.display = display;
         self.state.palette = palette;
         picked
     }

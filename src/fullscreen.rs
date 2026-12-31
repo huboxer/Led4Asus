@@ -1,4 +1,4 @@
-//! Finds out whether a game fills the main screen, so that the app can stay out of its way.
+//! Finds out whether a game fills the main or captured screen, to stay out of its way.
 //!
 //! This only looks at windows from the outside: their place, their style and the name of
 //! their class. It never opens the game's process, which anti-cheat software might mind.
@@ -6,7 +6,6 @@
 use std::time::{Duration, Instant};
 
 /// Left, top, right and bottom.
-#[cfg(any(windows, test))]
 type Area = [i32; 4];
 
 /// Windows of browsers and video players. People want their lights to follow a film. Matched
@@ -76,7 +75,14 @@ impl Games {
 
     /// Whether one is running. Cheap enough to ask with every frame.
     pub fn playing(&mut self) -> bool {
-        self.check(game_on_main_screen)
+        self.playing_on(None)
+    }
+
+    /// Keep protecting the main screen even when capturing another display.
+    pub(crate) fn playing_on(&mut self, secondary: Option<Area>) -> bool {
+        self.check(|| {
+            game_on_screen(None) || secondary.is_some_and(|area| game_on_screen(Some(area)))
+        })
     }
 
     fn check(&mut self, look: impl FnOnce() -> bool) -> bool {
@@ -94,7 +100,7 @@ impl Default for Games {
     }
 }
 
-use os::game_on_main_screen;
+use os::game_on_screen;
 
 #[cfg(windows)]
 mod os {
@@ -114,7 +120,7 @@ mod os {
     }
 
     /// Takes a few microseconds, but once a second is plenty.
-    pub fn game_on_main_screen() -> bool {
+    pub fn game_on_screen(selected: Option<Area>) -> bool {
         const NOWHERE: RECT = RECT {
             left: 0,
             top: 0,
@@ -124,17 +130,19 @@ mod os {
         // SAFETY: every struct is valid for writing and has its size set where needed. All of
         // these accept windows that have just closed, and then return zero.
         unsafe {
-            let monitor = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
-            let mut info = MONITORINFO {
-                cbSize: size_of::<MONITORINFO>() as u32,
-                rcMonitor: NOWHERE,
-                rcWork: NOWHERE,
-                dwFlags: 0,
+            let screen = if let Some(area) = selected {
+                area
+            } else {
+                let monitor = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
+                let mut info = MONITORINFO {
+                    cbSize: size_of::<MONITORINFO>() as u32,
+                    ..Default::default()
+                };
+                if GetMonitorInfoW(monitor, &mut info) == 0 {
+                    return false;
+                }
+                area(info.rcMonitor)
             };
-            if GetMonitorInfoW(monitor, &mut info) == 0 {
-                return false;
-            }
-            let screen = info.rcMonitor;
             let game = |window: HWND| {
                 if window.is_null() || IsWindowVisible(window) == 0 {
                     return false;
@@ -152,11 +160,11 @@ mod os {
                     area: area(place),
                     maximized: framed && IsZoomed(window) != 0,
                 };
-                is_game(&seen, area(screen))
+                is_game(&seen, screen)
             };
             let middle = POINT {
-                x: (screen.left + screen.right) / 2,
-                y: (screen.top + screen.bottom) / 2,
+                x: (screen[0] + screen[2]) / 2,
+                y: (screen[1] + screen[3]) / 2,
             };
             // Also when the user is busy on a second screen while the game runs on this one.
             game(GetForegroundWindow()) || game(GetAncestor(WindowFromPoint(middle), GA_ROOT))
@@ -166,7 +174,7 @@ mod os {
 
 #[cfg(not(windows))]
 mod os {
-    pub fn game_on_main_screen() -> bool {
+    pub fn game_on_screen(_: Option<super::Area>) -> bool {
         false
     }
 }
@@ -215,7 +223,19 @@ mod tests {
 
     #[test]
     fn asking_the_system_works() {
-        game_on_main_screen();
+        game_on_screen(None);
+    }
+
+    #[test]
+    fn a_game_on_a_portrait_display_left_of_main_is_detected() {
+        let area = [-1440, -350, 0, 2210];
+        let game = Seen {
+            area,
+            class: "UnityWndClass",
+            maximized: false,
+        };
+        assert!(is_game(&game, area));
+        assert!(!is_game(&game, [0, 0, 1920, 1080]));
     }
 
     #[test]

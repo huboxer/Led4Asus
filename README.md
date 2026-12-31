@@ -8,8 +8,8 @@ Unofficial: not made or supported by ASUS.
 
 - **26 live effects**, drawn by your PC. Change their colours, speed, size and direction, mirror
   them, or add a background. Movement stays smooth on short strips, such as a fan with 12 LEDs.
-- **5 effects that follow your PC**: four move to the music it plays, and one matches the colours on
-  your main screen. These are new and experimental.
+- **7 music effects** that adapt to your playback volume, plus **Screen colours** for the display
+  you choose. These are experimental.
 - **Your own mixes.** Save an effect with its colours and adjustments, and give it a name. They can also
   change by themselves, at set times or shuffled every few minutes.
 - **17 built-in effects**, run by the motherboard itself. They use no CPU at all.
@@ -93,10 +93,21 @@ goes to all the lights.
 
 ### Music and screen (experimental)
 
-- **Beat pulse, Equalizer, Sound meter and Sound waves** follow whatever your PC plays, at any volume.
-  Just play something.
-- **Screen colours** shows the colours of your main screen, from left to right. While a game fills that
-  screen it pauses, unless you choose **Follow**. A game in a window doesn't pause it.
+Music effects automatically adjust to the volume of whatever your PC plays. Give the lights about
+a second to catch up if you turn the volume down. Beats still stand out and very faint noise
+is ignored. The brightness slider sets how bright the lights can get.
+
+- **Beat pulse** flashes with the drums. **Sound waves** sends each beat along the strip.
+- **Equalizer** spreads low to high notes across the lights. **Sound meter** fills more of the strip
+  as the music gets louder.
+- **Bass bloom** swells in the centre and sends a ripple to both ends with each kick.
+- **Stardust** makes high notes sparkle over a soft glow from lower notes.
+- **Duet** sends two spotlights past each other. Bass lights one and treble lights the other.
+
+**Screen colours** matches one display from left to right. Under **Display**, leave **Auto** on to
+follow your main display, or pick a specific screen by number and resolution. The choice applies
+to both zones and stays in effect when the window closes. If the selected display disconnects,
+the effect goes dark until it returns or you choose another display.
 
 These pass the automatic tests, but haven't been confirmed on a real PC yet. I'd love to hear how they
 work on yours.
@@ -160,7 +171,7 @@ frame or watch the clock, so something has to run.
 while such an effect is on. It turns it into a few numbers or colours right away, and never records,
 saves or sends anything. It never uses the microphone.
 
-- **Games:** while a game fills your main screen, screen colours pause and give the screen back to
+- **Games:** while a game fills your main or chosen display, screen colours pause and give the screen back to
   Windows, because reading it can turn G-Sync or FreeSync off. The lights keep their last colours. You
   can choose **Follow** instead. Films in a browser or video player are still followed.
 - It looks at 18 thin lines of the picture about 15 times a second, never at the whole picture.

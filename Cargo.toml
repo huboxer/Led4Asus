@@ -1,6 +1,6 @@
 [package]
 name = "led4asus"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 autobins = false
 description = "Controls the ASUS Aura LEDs of a motherboard without Armoury Crate"

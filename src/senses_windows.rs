@@ -35,6 +35,7 @@ use windows::Win32::System::Com::{
 use windows::core::Interface;
 
 use super::{Screen, Sound, screen};
+use crate::display::Display;
 use crate::screen::LINES;
 use crate::sound::Analyzer;
 
@@ -210,7 +211,7 @@ impl Ears {
                 self.running = false;
             } else if !self.running && self.metered.elapsed() > METER_CHECK {
                 self.metered = Instant::now();
-                if self.meter.GetPeakValue()? > 0.0005 {
+                if self.meter.GetPeakValue()? > crate::sound::AUDIBLE as f32 {
                     self.client.Start()?;
                     self.running = true;
                     self.analyzer = Analyzer::new(self.format.rate);
@@ -267,7 +268,7 @@ const LOOK: Duration = Duration::from_millis(66);
 /// time of one frame.
 const HANDOVER_MS: u32 = 6;
 
-/// Watches the main screen. It only copies a few thin lines of the picture, about 200 kB, and
+/// Watches one screen. It only copies a few thin lines of the picture, about 200 kB, and
 /// never the whole picture.
 ///
 /// Windows copies every new picture of the desktop for us, unless we hold on to the last one.
@@ -288,8 +289,8 @@ pub struct Eyes {
     looked: Instant,
 }
 
-/// The screen that has the taskbar, and the graphics card it is on.
-fn main_screen() -> Result<(IDXGIAdapter1, IDXGIOutput1)> {
+/// Match the Windows device name across all graphics cards, regardless of enumeration order.
+fn screen_output(display: Display) -> Result<(IDXGIAdapter1, IDXGIOutput1)> {
     // SAFETY: plain COM calls. Both loops end when Windows runs out of items.
     unsafe {
         let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
@@ -301,20 +302,19 @@ fn main_screen() -> Result<(IDXGIAdapter1, IDXGIOutput1)> {
                 let Ok(output) = adapter.EnumOutputs(index) else {
                     break;
                 };
-                let desc = output.GetDesc()?;
-                let area = desc.DesktopCoordinates;
-                if desc.AttachedToDesktop.as_bool() && area.left == 0 && area.top == 0 {
+                let Ok(desc) = output.GetDesc() else { continue };
+                if desc.AttachedToDesktop.as_bool() && desc.DeviceName == display.name {
                     return Ok((adapter, output.cast()?));
                 }
             }
         }
     }
-    bail!("no screen")
+    bail!("display unavailable")
 }
 
 impl Eyes {
-    pub fn open() -> Result<Self> {
-        let (adapter, output) = main_screen()?;
+    pub fn open(display: Display) -> Result<Self> {
+        let (adapter, output) = screen_output(display)?;
         // SAFETY: plain COM calls, with descriptions that live as long as each call.
         unsafe {
             let (mut device, mut context) = (None::<ID3D11Device>, None);

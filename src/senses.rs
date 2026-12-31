@@ -4,7 +4,9 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use crate::display::{Display, Displays};
 use crate::fullscreen::Games;
+use crate::lighting::Setup;
 use crate::pattern::{Pattern, Sense};
 use crate::screen::{self, COLUMNS, Screen};
 use crate::sound::Sound;
@@ -133,6 +135,8 @@ pub struct Senses {
     ears: Source<platform::Ears>,
     eyes: Source<platform::Eyes>,
     games: Games,
+    displays: Displays,
+    display: Option<Display>,
     shown: [[f32; 3]; COLUMNS],
     goal: Screen,
     last: Instant,
@@ -144,6 +148,8 @@ impl Default for Senses {
             ears: Source::new(),
             eyes: Source::new(),
             games: Games::new(),
+            displays: Displays::default(),
+            display: None,
             shown: [[0.0; 3]; COLUMNS],
             goal: screen::DARK,
             last: Instant::now(),
@@ -157,7 +163,7 @@ impl Senses {
     ///
     /// Unless `follow_games` is set, the screen is left alone while a game fills it. Reading
     /// it then can turn G-Sync off or cost frames, and nothing is as harmless as not reading.
-    pub fn read(&mut self, patterns: [Option<Pattern>; 2], follow_games: bool, time: f64) -> Input {
+    pub fn read(&mut self, patterns: [Option<Pattern>; 2], setup: &Setup, time: f64) -> Input {
         let needs = |sense| patterns.iter().flatten().any(|p| p.sense() == Some(sense));
         let (hear, see) = (needs(Sense::Sound), needs(Sense::Screen));
         let mut input = Input::NOTHING;
@@ -176,26 +182,42 @@ impl Senses {
             self.ears = Source::new();
         }
         if see {
-            if !follow_games && self.games.playing() {
-                // Gives everything back to Windows. The lights keep their last colours.
-                self.eyes = Source::new();
-            } else {
-                // Without news the picture is still the same. That is how Windows reports it.
-                let news = self.eyes.read(platform::Eyes::open, |eyes| eyes.read(time));
-                if let Some(Some(new)) = news {
-                    self.goal = new;
-                } else if self.eyes.trouble().is_some() {
-                    self.goal = screen::DARK;
+            let display = self.displays.selected(setup.display);
+            if display != self.display {
+                // Release the old desktop before opening the new one. Do not
+                // disturb playback capture when the other zone follows sound.
+                self.close_screen();
+                self.display = display;
+            }
+            if let Some(display) = display {
+                let secondary = (!display.main).then_some(display.area);
+                if !setup.follow_games && self.games.playing_on(secondary) {
+                    // Gives everything back to Windows. The lights keep their last colours.
+                    self.eyes = Source::new();
+                } else {
+                    // Without news the picture is still the same.
+                    let news = self
+                        .eyes
+                        .read(|| platform::Eyes::open(display), |eyes| eyes.read(time));
+                    if let Some(Some(new)) = news {
+                        self.goal = new;
+                    } else if self.eyes.trouble().is_some() {
+                        self.goal = screen::DARK;
+                    }
                 }
             }
             input.screen = screen::blend(&mut self.shown, &self.goal, dt);
         } else {
-            self.eyes = Source::new();
+            self.close_screen();
         }
         *LATEST.lock().unwrap() = Some(input);
         let sound = self.ears.trouble();
         let sound = sound.map(|e| format!("Can't read the PC's sound right now: {e}"));
-        let screen = self.eyes.trouble();
+        let screen = if see && self.display.is_none() {
+            Some("Connect the selected display or choose another one.")
+        } else {
+            self.eyes.trouble()
+        };
         let screen = screen.map(|e| format!("Can't read the screen right now: {e}"));
         *TROUBLE.lock().unwrap() = sound.or(screen);
         input
@@ -205,12 +227,17 @@ impl Senses {
     pub fn close(&mut self) {
         // One by one: replacing all of `self` would drop it, which leads back here.
         self.ears = Source::new();
+        self.close_screen();
+        *LATEST.lock().unwrap() = None;
+        *TROUBLE.lock().unwrap() = None;
+    }
+
+    fn close_screen(&mut self) {
         self.eyes = Source::new();
+        self.display = None;
         self.games = Games::new();
         self.shown = [[0.0; 3]; COLUMNS];
         self.goal = screen::DARK;
-        *LATEST.lock().unwrap() = None;
-        *TROUBLE.lock().unwrap() = None;
     }
 }
 
@@ -227,7 +254,7 @@ pub fn check(seconds: u32, mut tell: impl FnMut(String)) {
             for _ in 0..30 {
                 let start = Instant::now();
                 let patterns = [Some(Pattern::Equalizer), Some(Pattern::ScreenColors)];
-                input = senses.read(patterns, false, f64::from(second));
+                input = senses.read(patterns, &Setup::default(), f64::from(second));
                 let took = start.elapsed();
                 slowest = slowest.max(took);
                 total += took;
@@ -303,15 +330,15 @@ mod platform {
         }
     }
 
-    pub struct Eyes;
+    pub struct Eyes(f64);
 
     impl Eyes {
-        pub fn open() -> anyhow::Result<Self> {
-            Ok(Self)
+        pub fn open(display: super::Display) -> anyhow::Result<Self> {
+            Ok(Self(if display.main { 0.0 } else { 9.0 }))
         }
 
         pub fn read(&mut self, time: f64) -> anyhow::Result<Option<Screen>> {
-            Ok(Some(screen::pretend(time)))
+            Ok(Some(screen::pretend(time + self.0)))
         }
     }
 }
@@ -324,26 +351,48 @@ mod tests {
     fn only_what_is_needed_is_open_and_closing_ends_it() {
         let mut senses = Senses::default();
         let open = |s: &Senses| (s.ears.open.is_some(), s.eyes.open.is_some());
-        senses.read([Some(Pattern::Comet), None], false, 1.0);
+        senses.read([Some(Pattern::Comet), None], &Setup::default(), 1.0);
         assert_eq!(open(&senses), (false, false));
         #[cfg(not(windows))]
         {
-            let input = senses.read([None, Some(Pattern::Equalizer)], false, 1.0);
+            let input = senses.read([None, Some(Pattern::Equalizer)], &Setup::default(), 1.0);
             assert_eq!(open(&senses), (true, false));
             assert_eq!(input.sound, Sound::pretend(1.0));
             senses.read(
                 [Some(Pattern::ScreenColors), Some(Pattern::BeatPulse)],
-                false,
+                &Setup::default(),
                 1.0,
             );
             assert_eq!(open(&senses), (true, true));
-            senses.read([Some(Pattern::ScreenColors); 2], false, 1.0);
+            senses.read([Some(Pattern::ScreenColors); 2], &Setup::default(), 1.0);
             assert_eq!(open(&senses), (false, true));
         }
-        senses.read([None; 2], false, 1.0);
+        senses.read([None; 2], &Setup::default(), 1.0);
         assert_eq!(open(&senses), (false, false));
-        senses.read([Some(Pattern::Equalizer); 2], false, 1.0);
+        senses.read([Some(Pattern::Equalizer); 2], &Setup::default(), 1.0);
         drop(senses);
+    }
+
+    #[test]
+    #[cfg(not(windows))]
+    fn switching_displays_replaces_the_picture_and_keeps_listening() {
+        let mut senses = Senses::default();
+        let patterns = [Some(Pattern::Duet), Some(Pattern::ScreenColors)];
+        let mut setup = Setup::default();
+        senses.read(patterns, &setup, 1.0);
+        assert_eq!(senses.goal, screen::pretend(1.0));
+        let listening = senses.ears.opened;
+        setup.display = Some(2);
+        senses.read(patterns, &setup, 1.0);
+        assert_eq!(senses.goal, screen::pretend(10.0));
+        setup.display = Some(99);
+        let missing = senses.read(patterns, &setup, 1.0);
+        assert_eq!(missing.screen, screen::DARK);
+        assert!(senses.eyes.open.is_none());
+        setup.display = Some(2);
+        senses.read(patterns, &setup, 1.0);
+        assert_eq!(senses.goal, screen::pretend(10.0));
+        assert_eq!(senses.ears.opened, listening);
     }
 
     #[test]

@@ -153,8 +153,43 @@ impl Peak {
 /// always weaker in music.
 const WEIGHT: [f64; BANDS] = [0.3, 0.3, 0.25, 0.2, 0.14, 0.09, 0.06, 0.04];
 
-/// Below this it is noise, not music.
-const FLOOR: f64 = 0.0015;
+/// Open the gate gradually so a faint noise floor can't light the whole strip.
+const NOISE: f64 = 0.00025;
+pub(crate) const AUDIBLE: f64 = NOISE * 2.0;
+
+/// Keep the usual slow peak decay between beats. If even the loudest sound in
+/// the last half to one second is much quieter, the volume probably changed.
+/// Two alternating buckets keep the cost independent of the frame rate.
+#[derive(Default)]
+struct Volume {
+    peak: Peak,
+    previous: f64,
+    current: f64,
+    elapsed: f64,
+}
+
+impl Volume {
+    fn measure(&mut self, rms: f64, dt: f64, bands: &mut [Peak; BANDS]) -> f64 {
+        self.elapsed += dt;
+        if self.elapsed >= 0.5 {
+            self.elapsed -= 0.5;
+            self.previous = std::mem::take(&mut self.current);
+        }
+        self.current = self.current.max(rms);
+        let recent = self.current.max(self.previous).max(AUDIBLE);
+        let old = self.peak.0;
+        if recent < old * 0.75 {
+            // Lower all references together, so the bass and treble keep their balance.
+            let scale = recent / old;
+            self.peak.0 = recent;
+            for band in bands {
+                band.0 *= scale;
+            }
+        }
+        self.peak.compare(rms, AUDIBLE, dt)
+    }
+}
+
 /// Sound arrives in packets, so a frame without any doesn't mean silence yet.
 const GAP: f64 = 0.06;
 
@@ -170,7 +205,7 @@ pub struct Analyzer {
     loudness: [f64; BANDS],
     volume: f64,
     peaks: [Peak; BANDS],
-    loudest: Peak,
+    reference: Volume,
     average: f64,
     quiet: f64,
     sound: Sound,
@@ -190,7 +225,7 @@ impl Analyzer {
             loudness: [0.0; BANDS],
             volume: 0.0,
             peaks: Default::default(),
-            loudest: Peak::default(),
+            reference: Volume::default(),
             average: 0.0,
             quiet: 0.0,
             sound: Sound::SILENCE,
@@ -240,28 +275,26 @@ impl Analyzer {
             self.loudness = self.energy.map(|e| (e / n).sqrt());
             self.volume = (self.total / n).sqrt();
             (self.energy, self.total, self.samples) = ([0.0; BANDS], 0.0, 0);
-            if self.volume > FLOOR / 4.0 {
+            if self.volume > NOISE {
                 self.quiet = 0.0;
             }
         } else if self.quiet > GAP {
             (self.loudness, self.volume) = ([0.0; BANDS], 0.0);
         }
-        // Each range is measured against its own loudest moment. That can't get too low, or
-        // hiss would look like music.
-        let level = self.loudest.compare(self.volume, FLOOR * 2.0, dt);
-        let loudest = self.loudest.0;
-        let floor = |i: usize| (loudest * WEIGHT[i]).max(FLOOR);
+        let gate = ((self.volume - NOISE) / (AUDIBLE - NOISE)).clamp(0.0, 1.0);
+        let level = self.reference.measure(self.volume, dt, &mut self.peaks);
+        let loudest = self.reference.peak.0.max(AUDIBLE);
         let s = &mut self.sound;
-        for i in 0..BANDS {
-            let now = self.peaks[i].compare(self.loudness[i], floor(i), dt);
-            move_to(&mut s.bands[i], now.powf(1.4), 0.05, 0.22, dt);
+        let mut bass = 0.0_f64;
+        for (i, weight) in WEIGHT.into_iter().enumerate() {
+            let now = self.peaks[i].compare(self.loudness[i], loudest * weight, dt);
+            if i < 2 {
+                bass = bass.max(now * gate);
+            }
+            move_to(&mut s.bands[i], now.powf(1.4) * gate, 0.05, 0.22, dt);
         }
-        move_to(&mut s.level, level.powf(1.2), 0.06, 0.3, dt);
+        move_to(&mut s.level, level.powf(1.2) * gate, 0.06, 0.3, dt);
         // A beat stands out from the bass around it. A steady hum doesn't.
-        let bass = f64::max(
-            self.loudness[0] / self.peaks[0].0.max(floor(0)),
-            self.loudness[1] / self.peaks[1].0.max(floor(1)),
-        );
         self.average += (bass - self.average) * (1.0 - (-dt / 0.9).exp());
         let stands_out = (bass - self.average * 0.85) / (1.0 - self.average * 0.85).max(0.3);
         let before = s.beat;
@@ -402,6 +435,51 @@ mod tests {
     }
 
     #[test]
+    fn volume_changes_keep_the_same_level_spectrum_and_beats() {
+        let mut a = Analyzer::new(RATE);
+        let mut reference = Analyzer::new(RATE);
+        let music = |t: f64| {
+            let kick = (-(t % 0.5) / 0.085).exp();
+            0.55 * kick * (TAU * 60.0 * t).sin()
+                + 0.35 * (TAU * 450.0 * t).sin()
+                + 0.1 * (TAU * 3600.0 * t).sin()
+        };
+        for volume in [0.85, 0.003, 0.85, 0.425] {
+            let actual = play(&mut a, 3.0, |t| volume * music(t));
+            let expected = play(&mut reference, 3.0, music);
+            for (s, r) in actual.iter().zip(&expected).skip(45) {
+                assert!(
+                    (s.level - r.level).abs() < 0.06,
+                    "{volume}: {} vs {}",
+                    s.level,
+                    r.level
+                );
+                assert!(
+                    (s.beat - r.beat).abs() < 0.09,
+                    "{volume}: {} vs {}",
+                    s.beat,
+                    r.beat
+                );
+                for (band, target) in s.bands.into_iter().zip(r.bands) {
+                    assert!((band - target).abs() < 0.08, "{volume}: {band} vs {target}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn normalization_does_not_raise_the_gaps_between_drums() {
+        let mut a = Analyzer::new(RATE);
+        let frames = play(&mut a, 4.0, |t| {
+            (0.01 + 0.8 * (-(t % 0.5) / 0.05).exp()) * (TAU * 60.0 * t).sin()
+        });
+        for beat in frames.as_chunks::<15>().0.iter().skip(1) {
+            assert!(beat[1].level > 0.35 && beat[14].level < 0.2);
+            assert!(beat[14].beat < 0.18);
+        }
+    }
+
+    #[test]
     fn silence_and_broken_samples_fade_to_nothing() {
         let mut a = Analyzer::new(RATE);
         play(&mut a, 1.0, |t| (TAU * 200.0 * t).sin());
@@ -417,6 +495,7 @@ mod tests {
         // Noise too faint to hear stays dark.
         let faint = play(&mut a, 2.0, |t| 0.0002 * (TAU * 300.0 * t).sin());
         assert!(faint.last().unwrap().bands.iter().all(|b| *b < 0.1));
+        assert!(faint.last().unwrap().level < 0.01 && a.quiet() > 4.9);
     }
 
     #[test]

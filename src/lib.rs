@@ -4,6 +4,7 @@ pub mod automation;
 pub mod autosave;
 pub mod background;
 pub mod device;
+pub mod display;
 pub mod effects;
 pub mod fullscreen;
 pub mod lighting;

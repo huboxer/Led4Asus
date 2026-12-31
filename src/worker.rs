@@ -521,8 +521,7 @@ impl<F: Fn() -> Result<Device>> Session<F> {
         }
         *self.position.lock().unwrap() = Position::now(self.phases);
         let patterns = [board.pattern, argb.pattern];
-        let follow_games = settings.setup.follow_games;
-        let input = self.senses.read(patterns, follow_games, self.phases[1]);
+        let input = self.senses.read(patterns, &settings.setup, self.phases[1]);
 
         let mut headers = 0..MAX_HEADERS;
         self.sent.resize(controller.layout.zones.len(), None);

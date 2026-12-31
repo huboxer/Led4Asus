@@ -53,7 +53,10 @@ impl LookIcon {
             Live(Pattern::Equalizer) => "Deep sounds on one end, high on the other",
             Live(Pattern::SoundMeter) => "Louder music fills more of the strip",
             Live(Pattern::SoundWaves) => "Each beat travels along the strip",
-            Live(Pattern::ScreenColors) => "Matches your main screen, left to right",
+            Live(Pattern::BassBloom) => "Bass blooms from the centre on each kick",
+            Live(Pattern::Stardust) => "High notes sparkle over a low glow",
+            Live(Pattern::Duet) => "Low and high notes cross like spotlights",
+            Live(Pattern::ScreenColors) => "Matches your chosen display, left to right",
             BuiltIn(Some(Static)) => "Steady light in one colour",
             BuiltIn(Some(Breathing)) => "One colour fades in and out",
             BuiltIn(Some(Flashing)) => "One colour blinks on and off",
@@ -169,6 +172,15 @@ impl LookIcon {
             }
             Live(Pattern::SoundWaves) => {
                 "...#..... .#.#...#. .#.#.#.#. ##.#.#.## .#.#.#.#. .#.#...#. ...#....."
+            }
+            Live(Pattern::BassBloom) => {
+                "....y.... .p..y..p. ..royor.. ..oy*yo.. pro***orp ..oy*yo.. ..royor.. .p..y..p. ....y...."
+            }
+            Live(Pattern::Stardust) => {
+                "..b...... .b*b...v. ..b...... .....*... ....***.. .v...*..b ......... ..b..vv.. vvvbbvvbb"
+            }
+            Live(Pattern::Duet) => {
+                "gg.....vv ggg...vvv .ggg.vvv. ..gg*vv.. ...***... ..vv*gg.. .vvv.ggg. vvv...ggg vv.....gg"
             }
             Live(Pattern::ScreenColors) => {
                 "######### #rroyggb# #rroyggb# #rroyggb# ######### ...###... ..#####.."

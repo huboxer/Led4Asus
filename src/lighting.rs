@@ -126,6 +126,8 @@ pub struct Setup {
     pub wiring: Wiring,
     /// Screen colours also follow full-screen games, which can disturb G-Sync and the like
     pub follow_games: bool,
+    /// None always follows the main display. A chosen monitor is shared by both zones.
+    pub display: Option<u64>,
 }
 
 impl Setup {

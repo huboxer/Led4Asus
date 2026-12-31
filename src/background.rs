@@ -510,6 +510,19 @@ mod tests {
     }
 
     #[test]
+    fn display_choice_is_for_the_background_program_only() {
+        let old: crate::lighting::Setup = ron::from_str("(follow_games:true)").unwrap();
+        assert!(old.follow_games && old.display.is_none());
+        let mut settings = Settings::new(crate::lighting::Look::OFF);
+        settings.live.pattern = Some(crate::pattern::Pattern::ScreenColors);
+        settings.setup.display = Some(u64::MAX);
+        assert_eq!(settings.stored().setup.display, None);
+        let plan = Plan::new(settings);
+        let loaded = parse(&ron::to_string(&plan).unwrap()).unwrap();
+        assert_eq!(loaded.lights()().setup.display, Some(u64::MAX));
+    }
+
+    #[test]
     fn old_settings_move_once_and_never_replace_new_ones() {
         let base = std::env::temp_dir().join(format!("led4asus-test-{}", std::process::id()));
         let app = |name: &str| base.join(name).join("data").join("app.ron");

@@ -43,6 +43,9 @@ pub enum Pattern {
     Equalizer,
     SoundMeter,
     SoundWaves,
+    BassBloom,
+    Stardust,
+    Duet,
     ScreenColors,
     CountLeds,
     /// White, for the light check
@@ -90,6 +93,9 @@ impl Pattern {
             Pattern::Equalizer => "Equalizer",
             Pattern::SoundMeter => "Sound meter",
             Pattern::SoundWaves => "Sound waves",
+            Pattern::BassBloom => "Bass bloom",
+            Pattern::Stardust => "Stardust",
+            Pattern::Duet => "Duet",
             Pattern::ScreenColors => "Screen colours",
             Pattern::CountLeds => "Count LEDs",
             Pattern::Solid => "Solid",
@@ -99,9 +105,13 @@ impl Pattern {
     /// What it needs to know about the PC, if anything.
     pub fn sense(self) -> Option<Sense> {
         match self {
-            Pattern::BeatPulse | Pattern::Equalizer | Pattern::SoundMeter | Pattern::SoundWaves => {
-                Some(Sense::Sound)
-            }
+            Pattern::BeatPulse
+            | Pattern::Equalizer
+            | Pattern::SoundMeter
+            | Pattern::SoundWaves
+            | Pattern::BassBloom
+            | Pattern::Stardust
+            | Pattern::Duet => Some(Sense::Sound),
             Pattern::ScreenColors => Some(Sense::Screen),
             _ => None,
         }

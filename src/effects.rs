@@ -291,6 +291,9 @@ impl Pattern {
             Pattern::Chomper => Palette::Arcade,
             Pattern::BeatPulse | Pattern::SoundWaves => Palette::Neon,
             Pattern::Equalizer | Pattern::SoundMeter => Palette::Rainbow,
+            Pattern::BassBloom => Palette::Sunset,
+            Pattern::Stardust => Palette::Ice,
+            Pattern::Duet => Palette::Aurora,
             _ => Palette::Mine,
         }
     }
@@ -346,6 +349,9 @@ impl Pattern {
             Pattern::PingPong => "Paddles",
             Pattern::SoundMeter => "Reach",
             Pattern::SoundWaves => "Stretch",
+            Pattern::BassBloom => "Spread",
+            Pattern::Stardust => "Density",
+            Pattern::Duet => "Width",
             Pattern::ScreenColors => "Colour",
             Pattern::Sunrise
             | Pattern::Heartbeat
@@ -375,13 +381,13 @@ impl Pattern {
                 | Pattern::Equalizer
                 | Pattern::SoundMeter
                 | Pattern::SoundWaves
+                | Pattern::Duet
                 | Pattern::ScreenColors
         )
     }
 
     pub fn can_mirror(self) -> bool {
-        // A heartbeat is the same on both sides already.
-        !self.is_tool() && self != Pattern::Heartbeat
+        !self.is_tool() && !matches!(self, Pattern::Heartbeat | Pattern::BassBloom)
     }
 
     /// Whether it leaves LEDs dark, which a background can fill.
@@ -407,6 +413,9 @@ impl Pattern {
                 | Pattern::Equalizer
                 | Pattern::SoundMeter
                 | Pattern::SoundWaves
+                | Pattern::BassBloom
+                | Pattern::Stardust
+                | Pattern::Duet
         )
     }
 }
@@ -484,6 +493,46 @@ fn draw(
             let beat = input.sound.earlier(u * 0.9 / size);
             dim(c.at(t * 0.05 - u * 0.4), 0.05 + 0.95 * beat)
         }),
+        Pattern::BassBloom => {
+            // A warm core swells with sustained bass. Kicks send a second colour
+            // out to both ends, arriving later the further they travel.
+            let bass = input.sound.band(0.08);
+            let reach = (0.18 + 0.72 * bass) * size.sqrt();
+            each(&|_, _, u| {
+                let radius = (2.0 * u - 1.0).abs();
+                let core = glow(radius, reach + edge / n) * bass;
+                let ring = input.sound.earlier(radius * 0.55 / size.sqrt());
+                let light = mix(c.pair(false, t * 0.04), c.pair(true, t * 0.04), radius);
+                dim(light, 0.04 + 0.96 * core.max(ring))
+            })
+        }
+        Pattern::Stardust => {
+            // Each star hears a different part of the treble. The haze below
+            // them responds to lower notes, even between cymbal hits.
+            let haze = input.sound.band(0.25);
+            each(&|i, _, u| {
+                let high = input.sound.band(0.68 + 0.32 * random(i, 17));
+                let star = noise(i as f64 * 3.0, t * 1.6);
+                let shine = smooth((star - 0.72 + 0.35 * size.sqrt()) / 0.44) * high.sqrt();
+                let sky = 0.04 + 0.55 * haze * noise(3.0 * u, t * 0.35);
+                add(dim(c.pair(true, 0.0), sky), dim(c.pair(false, 0.0), shine))
+            })
+        }
+        Pattern::Duet => {
+            // Two spotlights pass through each other. Each listens to its own
+            // instrument range and their colours add where they meet.
+            let position = 0.42 * (TAU * t * 0.17).sin();
+            let width = edge * 0.72 + n * 0.22 * size;
+            let low = 0.05 + 0.95 * input.sound.band(0.10);
+            let high = 0.05 + 0.95 * input.sound.band(0.85);
+            each(&|_, _, u| {
+                let spot = |at| glow((u - 0.5 - at) * n, width);
+                add(
+                    dim(c.pair(false, 0.0), low * spot(position)),
+                    dim(c.pair(true, 0.0), high * spot(-position)),
+                )
+            })
+        }
         Pattern::ScreenColors => {
             let screen = &input.screen;
             each(&|_, _, u| {
@@ -923,6 +972,22 @@ mod tests {
             let t = f64::from(i) * 0.11;
             a.frame(t, colors[0]) != b.frame(t, colors[1])
         })
+    }
+
+    #[test]
+    fn music_changes_the_lights_even_when_animation_time_is_fixed() {
+        let mut input = Input::pretend(Pattern::BeatPulse, 0.0);
+        input.sound = crate::sound::Sound::SILENCE;
+        let mut playing = input;
+        playing.sound = crate::sound::Sound::pretend(0.12);
+        for pattern in effects().filter(|p| p.sense() == Some(Sense::Sound)) {
+            for count in [3, 12, 60] {
+                let effect = live(pattern, count, Style::default());
+                let dark = effect.frame_with(1.0, ORANGE, &input);
+                let lit = effect.frame_with(1.0, ORANGE, &playing);
+                assert_ne!(dark, lit, "{pattern:?} with {count} LEDs");
+            }
+        }
     }
 
     #[test]
