@@ -1,0 +1,55 @@
+[package]
+name = "led4asus"
+version = "0.6.0"
+edition = "2024"
+autobins = false
+description = "Controls the ASUS Aura LEDs of a motherboard without Armoury Crate"
+publish = false
+
+[lib]
+name = "aura"
+
+[[bin]]
+name = "Led4Asus"
+path = "src/bin/led4asus/main.rs"
+
+[[bin]]
+name = "Led4Asus-live"
+path = "src/bin/led4asus-live.rs"
+
+[[bin]]
+name = "Led4Asus-cli"
+path = "src/bin/led4asus-cli.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4.6", features = ["derive"] }
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "default_fonts", "glow", "persistence"] }
+ron = "0.12"
+serde = { version = "1", features = ["derive"] }
+
+[target.'cfg(windows)'.dependencies]
+hidapi = { version = "2.6", default-features = false, features = ["windows-native"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_System_WindowsProgramming",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(not(windows))'.dependencies]
+eframe = { version = "0.38", default-features = false, features = ["wayland", "x11"] }
+hidapi = { version = "2.6", default-features = false, features = ["linux-native-basic-udev"] }
+
+[build-dependencies]
+embed-resource = "3"
+
+[profile.release]
+strip = true
+lto = "thin"
+
+# Optimised even in debug builds, because the scene is drawn on the CPU.
+[profile.dev]
+opt-level = 1
