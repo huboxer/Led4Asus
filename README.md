@@ -55,6 +55,12 @@ cargo xwin build --release --target x86_64-pc-windows-msvc
 To add an effect, start with the rules at the top of `src/effects.rs`. Its icon goes in
 `src/bin/led4asus/marks.rs`.
 
+## Support
+
+If you like Led4Asus, you can buy me a coffee:
+
+[![Buy me a coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-huboxer-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/huboxer)
+
 ## Fonts
 
 DM Sans and Newsreader, cut down to the characters the app uses. Their licences are in
