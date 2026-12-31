@@ -28,6 +28,9 @@ Only the **TUF GAMING B550M-PLUS** has been tested. Led4Asus looks for ASUS Aura
 that is experimental. The guide on the first start offers a check that finds out what your lights
 respond to.
 
+It controls the lights on the motherboard and whatever is plugged into its ARGB headers. **It can't control
+RGB memory (RAM)**, graphics cards, mice or keyboards, because those use different connections.
+
 If something doesn't react, open Settings, choose **Copy board details** and put them in an
 [issue](https://github.com/huboxer/Led4Asus/issues). They only describe the hardware.
 

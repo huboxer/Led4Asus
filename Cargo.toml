@@ -1,6 +1,6 @@
 [package]
 name = "led4asus"
-version = "0.8.0"
+version = "0.8.1"
 edition = "2024"
 autobins = false
 description = "Controls the ASUS Aura LEDs of a motherboard without Armoury Crate"
@@ -29,7 +29,7 @@ path = "src/bin/led4asus-uninstall.rs"
 [dependencies]
 anyhow = "1"
 clap = { version = "4.6", features = ["derive"] }
-eframe = { version = "0.38", default-features = false, features = ["accesskit", "default_fonts", "glow", "persistence"] }
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "persistence"] }
 ron = "0.12"
 serde = { version = "1", features = ["derive"] }
 
